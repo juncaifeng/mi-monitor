@@ -195,6 +195,11 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     all_alerts.sort_by(|a, b| b.ts.cmp(&a.ts));
     all_alerts.truncate(80);
 
+    let tray_text = format!(
+        "mi-monitor | P1:{} P2:{} P3+:{} | SLS 触发:{}",
+        totals.active_p1, totals.active_p2, totals.active_p3plus, sls_firing_total
+    );
+
     let dashboard = Dashboard {
         last_poll: Some(chrono::Local::now().format("%H:%M:%S").to_string()),
         poll_ok: errors.is_empty(),
@@ -232,9 +237,6 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     let _ = app.emit("dashboard-update", snapshot);
 
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_tooltip(Some(format!(
-            "mi-monitor | P1:{} P2:{} P3+:{} | SLS 触发:{}",
-            totals.active_p1, totals.active_p2, totals.active_p3plus, sls_firing_total
-        )));
+        let _ = tray.set_tooltip(Some(tray_text));
     }
 }

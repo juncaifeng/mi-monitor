@@ -231,9 +231,10 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::Moved(pos) => {
                 if window.label() == "main" {
-                    let state = window.state::<AppState>();
-                    if let Ok(mut cfg) = state.config.write() {
-                        cfg.window_pos = Some((pos.x, pos.y));
+                    let coords = (pos.x, pos.y);
+                    if let Some(state) = window.try_state::<AppState>() {
+                        let mut guard = state.config.write().unwrap();
+                        guard.window_pos = Some(coords);
                     }
                 }
             }
