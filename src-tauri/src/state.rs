@@ -1,0 +1,34 @@
+use crate::config::AppConfig;
+use crate::model::Dashboard;
+use std::collections::HashMap;
+use std::sync::{Mutex, RwLock};
+use std::time::Duration;
+
+pub struct AppState {
+    pub config: RwLock<AppConfig>,
+    pub dashboard: RwLock<Dashboard>,
+    /// rule id -> last fired unix seconds
+    pub last_fired: Mutex<HashMap<String, i64>>,
+    /// auto-discovered SLS alert-center project
+    pub sls_project: RwLock<Option<String>>,
+    /// SLS alert names seen firing in the last 24h (name -> last seen unix secs)
+    pub sls_firing_names_24h: Mutex<HashMap<String, i64>>,
+    pub http: reqwest::Client,
+}
+
+impl AppState {
+    pub fn new(config: AppConfig) -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Self {
+            config: RwLock::new(config),
+            dashboard: RwLock::new(Dashboard::default()),
+            last_fired: Mutex::new(HashMap::new()),
+            sls_project: RwLock::new(None),
+            sls_firing_names_24h: Mutex::new(HashMap::new()),
+            http,
+        }
+    }
+}

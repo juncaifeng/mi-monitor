@@ -1,0 +1,578 @@
+use crate::model::{AlertItem, SourceStats};
+use base64::Engine;
+use chrono::{Duration, FixedOffset, TimeZone, Utc};
+use hmac::{Hmac, Mac};
+use md5::{Digest, Md5};
+use serde_json::Value;
+use sha1::Sha1;
+use std::collections::{BTreeMap, HashMap};
+
+/// Aliyun SLS GetLogs SQL: alerts currently firing (last 15 min window),
+/// aggregated by alert name.
+pub const SLS_FIRING_QUERY: &str = "* | select \"alert.alert_name\" as name, min(cast(\"alert.severity\" as bigint)) as sev, count(distinct \"alert.alert_instance_id\") as instances, max(cast(\"alert.fire_time\" as bigint)) as fire_t, \"alert.region\" as region where \"alert.status\"='firing' and cast(\"alert.fire_time\" as bigint)>0 group by name, region order by fire_t desc limit 50";
+
+/// Aliyun SLS GetLogs SQL: alert rules that failed to execute (last 15 min).
+pub const SLS_ERROR_QUERY: &str = "* | select \"alert.alert_name\" as name, count(*) as c where \"alert.status\"='error' group by name order by c desc limit 20";
+
+fn pct(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn hmac_sha1_b64(key: &str, data: &str) -> String {
+    let mut mac = Hmac::<Sha1>::new_from_slice(key.as_bytes()).expect("HMAC accepts any key size");
+    mac.update(data.as_bytes());
+    base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
+}
+
+fn hex_upper(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02X}", b)).collect()
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    let cleaned = s.replace('\n', " ");
+    if cleaned.chars().count() <= max {
+        cleaned
+    } else {
+        let t: String = cleaned.chars().take(max).collect();
+        format!("{t}…")
+    }
+}
+
+fn row_str(row: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+    match row.get(key) {
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        Some(Value::Bool(b)) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// "YYYY-MM-DD HH:mm:ss" in China Standard Time (UTC+8), as Aliyun consoles use.
+pub fn cst_now() -> String {
+    cst_shifted(0)
+}
+
+pub fn cst_start(hours_ago: i64) -> String {
+    cst_shifted(-hours_ago * 3600)
+}
+
+fn cst_shifted(offset_secs: i64) -> String {
+    let tz = FixedOffset::east_opt(8 * 3600).expect("valid tz");
+    (Utc::now() + Duration::seconds(offset_secs))
+        .with_timezone(&tz)
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string()
+}
+
+fn parse_cst(s: &str) -> i64 {
+    let tz = FixedOffset::east_opt(8 * 3600).expect("valid tz");
+    chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .and_then(|dt| tz.from_local_datetime(&dt).single())
+        .map(|d| d.timestamp())
+        .unwrap_or(0)
+}
+
+fn sls_severity(num: i64) -> &'static str {
+    match num {
+        1..=3 => "P1",
+        4..=5 => "P2",
+        6..=7 => "P3",
+        8..=9 => "P4",
+        _ => "info",
+    }
+}
+
+pub struct AliyunClient {
+    http: reqwest::Client,
+    ak: String,
+    sk: String,
+}
+
+impl AliyunClient {
+    pub fn new(http: reqwest::Client, ak: String, sk: String) -> Self {
+        Self { http, ak, sk }
+    }
+
+    /// RPC-style signed GET (ARMS / CMS OpenAPI).
+    async fn rpc(
+        &self,
+        host: &str,
+        action: &str,
+        version: &str,
+        mut params: BTreeMap<String, String>,
+    ) -> Result<Value, String> {
+        params.insert("AccessKeyId".into(), self.ak.clone());
+        params.insert("Action".into(), action.into());
+        params.insert("Format".into(), "JSON".into());
+        params.insert("SignatureMethod".into(), "HMAC-SHA1".into());
+        params.insert(
+            "SignatureNonce".into(),
+            uuid::Uuid::new_v4().simple().to_string(),
+        );
+        params.insert("SignatureVersion".into(), "1.0".into());
+        params.insert(
+            "Timestamp".into(),
+            Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        );
+        params.insert("Version".into(), version.into());
+
+        let canonical: String = params
+            .iter()
+            .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let string_to_sign = format!("GET&%2F&{}", pct(&canonical));
+        let signature = hmac_sha1_b64(&format!("{}&", self.sk), &string_to_sign);
+        let url = format!(
+            "https://{}/?{}&Signature={}",
+            host,
+            canonical,
+            pct(&signature)
+        );
+
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("{action} 请求失败: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!(
+                "{action} HTTP {}: {}",
+                status.as_u16(),
+                truncate(&text, 200)
+            ));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("{action} 响应解析失败: {e}"))
+    }
+
+    /// SLS ROA-style signed request (project endpoint).
+    async fn sls(
+        &self,
+        host: &str,
+        method: &str,
+        resource: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
+        let body_str = body
+            .as_ref()
+            .map(|b| serde_json::to_string(b).unwrap_or_default())
+            .unwrap_or_default();
+        let has_body = body.is_some();
+        let content_type = if has_body { "application/json" } else { "" };
+        // SLS requires uppercase hex MD5 in both the header and the signature.
+        let md5_hex = if has_body {
+            hex_upper(Md5::digest(body_str.as_bytes()).as_slice())
+        } else {
+            String::new()
+        };
+        let date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+
+        let mut log_headers: BTreeMap<String, String> = BTreeMap::new();
+        log_headers.insert("x-log-apiversion".into(), "0.6.0".into());
+        log_headers.insert("x-log-bodyrawsize".into(), body_str.len().to_string());
+        log_headers.insert("x-log-signaturemethod".into(), "hmac-sha1".into());
+        let canonical_headers: String = log_headers
+            .iter()
+            .map(|(k, v)| format!("{}:{}\n", k, v))
+            .collect();
+        let string_to_sign = format!(
+            "{}\n{}\n{}\n{}\n{}{}",
+            method, md5_hex, content_type, date, canonical_headers, resource
+        );
+        let signature = hmac_sha1_b64(&self.sk, &string_to_sign);
+
+        let url = format!("https://{}{}", host, resource);
+        let req_method = if method == "POST" {
+            reqwest::Method::POST
+        } else {
+            reqwest::Method::GET
+        };
+        let mut req = self
+            .http
+            .request(req_method, &url)
+            .header("Date", &date)
+            .header("x-log-apiversion", "0.6.0")
+            .header("x-log-signaturemethod", "hmac-sha1")
+            .header("x-log-bodyrawsize", body_str.len().to_string())
+            .header("Authorization", format!("LOG {}:{}", self.ak, signature));
+        if has_body {
+            req = req
+                .header("Content-Type", "application/json")
+                .header("Content-MD5", md5_hex)
+                .body(body_str);
+        }
+
+        let resp = req.send().await.map_err(|e| format!("SLS 请求失败: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!(
+                "SLS HTTP {}: {}",
+                status.as_u16(),
+                truncate(&text, 200)
+            ));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("SLS 响应解析失败: {e}"))
+    }
+
+    /// ARMS ListAlertEvents over the given CST window.
+    pub async fn arms_events(
+        &self,
+        region: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<Vec<AlertItem>, String> {
+        let mut params = BTreeMap::new();
+        params.insert("Page".into(), "1".into());
+        params.insert("Size".into(), "100".into());
+        params.insert("StartTime".into(), start.to_string());
+        params.insert("EndTime".into(), end.to_string());
+        let value = self
+            .rpc(
+                &format!("arms.{region}.aliyuncs.com"),
+                "ListAlertEvents",
+                "2019-08-08",
+                params,
+            )
+            .await?;
+
+        let events = value
+            .pointer("/PageBean/Events")
+            .and_then(|e| e.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut items = Vec::new();
+        for event in events {
+            let name = event
+                .get("AlertName")
+                .and_then(|x| x.as_str())
+                .unwrap_or("(未知告警)")
+                .to_string();
+            let severity = match event.get("Severity").and_then(|x| x.as_str()).unwrap_or("") {
+                "critical" => "P1",
+                "error" => "P2",
+                "warning" => "P3",
+                "page" => "P4",
+                _ => "info",
+            }
+            .to_string();
+            let status = match event.get("Status").and_then(|x| x.as_str()).unwrap_or("") {
+                "Active" => "active",
+                "Silenced" => "silenced",
+                "Resolved" => "resolved",
+                other => other,
+            }
+            .to_string();
+            let start_time = event
+                .get("StartTime")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let integration = event
+                .get("IntegrationName")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            items.push(AlertItem {
+                id: format!("arms:{name}:{start_time}:{severity}"),
+                source: "arms".into(),
+                severity,
+                status,
+                title: name,
+                instance: integration,
+                ts: parse_cst(&start_time),
+                detail: event
+                    .get("Description")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.to_string()),
+            });
+        }
+        Ok(items)
+    }
+
+    /// CMS DescribeAlertLogList, plus active-state stats derived from the
+    /// latest event per (rule, instance, metric).
+    pub async fn cms_alert_logs(
+        &self,
+        region: &str,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<(Vec<AlertItem>, SourceStats), String> {
+        let mut params = BTreeMap::new();
+        params.insert("PageNumber".into(), "1".into());
+        params.insert("PageSize".into(), "100".into());
+        params.insert("StartTime".into(), start_ms.to_string());
+        params.insert("EndTime".into(), end_ms.to_string());
+        let value = self
+            .rpc(
+                &format!("metrics.{region}.aliyuncs.com"),
+                "DescribeAlertLogList",
+                "2019-01-01",
+                params,
+            )
+            .await?;
+
+        let logs = value
+            .get("AlertLogList")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut items = Vec::new();
+        // key -> (ts, severity, status)
+        let mut latest: HashMap<String, (i64, String, String)> = HashMap::new();
+        for log in &logs {
+            let rule = log
+                .get("RuleName")
+                .and_then(|x| x.as_str())
+                .unwrap_or("(未命名规则)")
+                .to_string();
+            let instance = log
+                .get("InstanceId")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let metric = log
+                .get("MetricName")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let level = log
+                .get("Level")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let level_change = log
+                .get("LevelChange")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let alert_ms = log
+                .get("AlertTime")
+                .and_then(|x| x.as_str())
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            let ts = alert_ms / 1000;
+            let resolved = level == "OK" || level_change.ends_with("->OK");
+            let severity = match level.as_str() {
+                "P1" => "P1",
+                "P2" => "P2",
+                "P3" => "P3",
+                "P4" => "P4",
+                _ => "info",
+            }
+            .to_string();
+            let status = if resolved { "resolved" } else { "active" }.to_string();
+            let key = format!("{rule}|{instance}|{metric}");
+            let title = if instance.is_empty() {
+                rule.clone()
+            } else {
+                format!("{rule} [{instance}]")
+            };
+            items.push(AlertItem {
+                id: format!("cms:{key}:{alert_ms}"),
+                source: "cms".into(),
+                severity: severity.clone(),
+                status: status.clone(),
+                title,
+                instance: if instance.is_empty() {
+                    None
+                } else {
+                    Some(instance.clone())
+                },
+                ts,
+                detail: if metric.is_empty() { None } else { Some(metric) },
+            });
+            let entry = latest
+                .entry(key)
+                .or_insert_with(|| (0, String::new(), String::new()));
+            if ts >= entry.0 {
+                *entry = (ts, severity, status);
+            }
+        }
+
+        let mut stats = SourceStats::default();
+        for (_, (_, severity, status)) in latest {
+            if status == "active" {
+                match severity.as_str() {
+                    "P1" => stats.active_p1 += 1,
+                    "P2" => stats.active_p2 += 1,
+                    "P3" | "P4" => stats.active_p3plus += 1,
+                    _ => {}
+                }
+            }
+        }
+        stats.total_24h = items.len() as u32;
+        Ok((items, stats))
+    }
+
+    /// CMS DescribeAlertLogCount grouped by level; returns [(level, count)].
+    pub async fn cms_alert_counts(
+        &self,
+        region: &str,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<Vec<(String, u32)>, String> {
+        let mut params = BTreeMap::new();
+        params.insert("GroupBy".into(), "level".into());
+        params.insert("StartTime".into(), start_ms.to_string());
+        params.insert("EndTime".into(), end_ms.to_string());
+        let value = self
+            .rpc(
+                &format!("metrics.{region}.aliyuncs.com"),
+                "DescribeAlertLogCount",
+                "2019-01-01",
+                params,
+            )
+            .await?;
+        let rows = value
+            .get("AlertLogCount")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default();
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let count = row.get("Count").and_then(|c| c.as_u64()).unwrap_or(0) as u32;
+                let name = row
+                    .get("Logs")
+                    .and_then(|l| l.as_array())
+                    .and_then(|a| a.first())
+                    .and_then(|l| l.get("Value"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                (name, count)
+            })
+            .collect())
+    }
+
+    /// SLS ListProject: returns project names visible to this account.
+    pub async fn sls_list_projects(&self, region: &str) -> Result<Vec<String>, String> {
+        let value = self
+            .sls(&format!("{region}.log.aliyuncs.com"), "GET", "/", None)
+            .await?;
+        Ok(value
+            .get("projects")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|p| {
+                        p.get("projectName")
+                            .and_then(|n| n.as_str())
+                            .map(|s| s.to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// SLS GetLogs against the alert-center logstore.
+    pub async fn sls_get_logs(
+        &self,
+        project: &str,
+        region: &str,
+        from: i64,
+        to: i64,
+        query: &str,
+        line: u32,
+    ) -> Result<Vec<serde_json::Map<String, Value>>, String> {
+        let host = format!("{project}.{region}.log.aliyuncs.com");
+        let body = serde_json::json!({
+            "from": from,
+            "to": to,
+            "query": query,
+            "line": line,
+            "offset": 0,
+            "reverse": true
+        });
+        let value = self
+            .sls(
+                &host,
+                "POST",
+                "/logstores/internal-alert-center-log/logs",
+                Some(body),
+            )
+            .await?;
+        Ok(value
+            .get("data")
+            .and_then(|d| d.as_array())
+            .map(|arr| arr.iter().filter_map(|r| r.as_object().cloned()).collect())
+            .unwrap_or_default())
+    }
+}
+
+/// Pick the alert-center project for `region`, preferring `sls-alert-*-{region}`.
+pub fn pick_alert_project(names: &[String], region: &str) -> Option<String> {
+    let suffix = format!("-{region}");
+    names
+        .iter()
+        .filter(|n| n.starts_with("sls-alert-"))
+        .max_by_key(|n| if n.ends_with(&suffix) { 1 } else { 0 })
+        .cloned()
+}
+
+/// Parse an SLS GetLogs result row into an AlertItem (firing alert).
+pub fn sls_row_to_item(
+    row: &serde_json::Map<String, Value>,
+    now_secs: i64,
+) -> Option<AlertItem> {
+    let name = row_str(row, "name").unwrap_or_default();
+    if name.is_empty() {
+        return None;
+    }
+    let sev_num = row_str(row, "sev")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
+    let fire_t = row_str(row, "fire_t")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
+    let src_region = row_str(row, "region").unwrap_or_default();
+    let instances = row_str(row, "instances").unwrap_or_else(|| "1".to_string());
+    Some(AlertItem {
+        id: format!("sls:{name}:{src_region}"),
+        source: "sls".into(),
+        severity: sls_severity(sev_num).to_string(),
+        status: "firing".into(),
+        title: name,
+        instance: if src_region.is_empty() {
+            None
+        } else {
+            Some(src_region)
+        },
+        ts: if fire_t > 0 { fire_t } else { now_secs },
+        detail: Some(format!("实例 {instances} 个")),
+    })
+}
+
+/// Parse an SLS error-rule row into an info-severity AlertItem.
+pub fn sls_error_row_to_item(
+    row: &serde_json::Map<String, Value>,
+    now_secs: i64,
+) -> Option<AlertItem> {
+    let name = row_str(row, "name").unwrap_or_default();
+    if name.is_empty() {
+        return None;
+    }
+    let count = row_str(row, "c").unwrap_or_else(|| "1".to_string());
+    Some(AlertItem {
+        id: format!("sls-err:{name}"),
+        source: "sls".into(),
+        severity: "info".into(),
+        status: "error".into(),
+        title: format!("规则执行报错: {name}"),
+        instance: None,
+        ts: now_secs,
+        detail: Some(format!("{count} 次")),
+    })
+}

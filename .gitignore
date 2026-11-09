@@ -1,0 +1,15 @@
+# secrets & local reference data
+.env
+metadata/
+
+# node
+node_modules/
+dist/
+
+# rust / tauri
+src-tauri/target/
+src-tauri/gen/
+
+# misc
+*.log
+.DS_Store

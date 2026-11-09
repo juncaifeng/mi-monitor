@@ -1,0 +1,126 @@
+export interface SourceStats {
+  active_p1: number;
+  active_p2: number;
+  active_p3plus: number;
+  total_24h: number;
+}
+
+export interface Totals {
+  active_p1: number;
+  active_p2: number;
+  active_p3plus: number;
+  active_total: number;
+  sls_firing: number;
+  sls_rule_errors: number;
+  cms_active: number;
+}
+
+export interface AlertItem {
+  id: string;
+  source: string;
+  severity: string;
+  status: string;
+  title: string;
+  instance: string | null;
+  ts: number;
+  detail: string | null;
+}
+
+export interface Dashboard {
+  last_poll: string | null;
+  poll_ok: boolean;
+  error: string | null;
+  arms: SourceStats;
+  cms: SourceStats;
+  sls: SourceStats;
+  alerts: AlertItem[];
+  totals: Totals;
+}
+
+export interface ThresholdRule {
+  id: string;
+  name: string;
+  metric: string;
+  op: string;
+  value: number;
+  window_min: number;
+  cooldown_min: number;
+  enabled: boolean;
+  notify: boolean;
+}
+
+export interface AppConfig {
+  ak: string;
+  sk: string;
+  region: string;
+  interval_secs: number;
+  window_hours: number;
+  enable_arms: boolean;
+  enable_cms: boolean;
+  enable_sls: boolean;
+  autostart: boolean;
+  thresholds: ThresholdRule[];
+  window_pos: [number, number] | null;
+}
+
+export const METRIC_LABELS: Record<string, string> = {
+  active_p1: "P1 活跃告警数",
+  active_p1p2: "P1+P2 活跃告警数",
+  active_p3plus: "P3+ 活跃告警数",
+  active_total: "活跃告警总数",
+  cms_active: "CMS 活跃告警数",
+  sls_firing: "SLS 触发中告警数",
+  sls_rule_errors: "SLS 规则执行报错数",
+  new_p2plus_window: "窗口内新增 P2+ 告警数",
+};
+
+export const REGIONS = [
+  "cn-hangzhou",
+  "cn-shanghai",
+  "cn-beijing",
+  "cn-shenzhen",
+  "cn-chengdu",
+  "cn-qingdao",
+  "cn-hongkong",
+];
+
+export function severityClass(severity: string): string {
+  switch (severity) {
+    case "P1":
+      return "sev-p1";
+    case "P2":
+      return "sev-p2";
+    case "P3":
+      return "sev-p3";
+    case "P4":
+      return "sev-p4";
+    default:
+      return "sev-info";
+  }
+}
+
+export function sourceLabel(source: string): string {
+  switch (source) {
+    case "arms":
+      return "ARMS";
+    case "cms":
+      return "CMS";
+    case "sls":
+      return "SLS";
+    default:
+      return source.toUpperCase();
+  }
+}
+
+export function fmtTs(ts: number): string {
+  if (!ts) return "--";
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  if (sameDay) return `${hh}:${mm}`;
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${mo}-${dd} ${hh}:${mm}`;
+}

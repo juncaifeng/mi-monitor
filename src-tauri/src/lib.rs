@@ -1,0 +1,255 @@
+mod aliyun;
+mod config;
+mod model;
+mod poller;
+mod state;
+mod threshold;
+
+use state::AppState;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, WindowEvent};
+
+#[tauri::command]
+fn get_dashboard(state: tauri::State<AppState>) -> model::Dashboard {
+    state.dashboard.read().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_config(state: tauri::State<AppState>) -> config::AppConfig {
+    state.config.read().unwrap().clone()
+}
+
+#[tauri::command]
+fn save_config(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    config: config::AppConfig,
+) -> Result<(), String> {
+    let mut cfg = config;
+    use tauri_plugin_autostart::ManagerExt;
+    if cfg.autostart {
+        let _ = app.autolaunch().enable();
+    } else {
+        let _ = app.autolaunch().disable();
+    }
+    if cfg.window_pos.is_none() {
+        cfg.window_pos = state.config.read().unwrap().window_pos;
+    }
+    let region_changed = state.config.read().unwrap().region != cfg.region;
+    config::save(&app, &cfg)?;
+    *state.config.write().unwrap() = cfg;
+    if region_changed {
+        *state.sls_project.write().unwrap() = None;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn test_connection(state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let cfg = state.config.read().unwrap().clone();
+    if cfg.ak.is_empty() || cfg.sk.is_empty() {
+        return Err("请先填写 AK/SK 并保存".into());
+    }
+    let client = aliyun::AliyunClient::new(state.http.clone(), cfg.ak.clone(), cfg.sk.clone());
+    let mut parts: Vec<String> = Vec::new();
+
+    if cfg.enable_arms {
+        let start = aliyun::cst_start(cfg.window_hours.max(1) as i64);
+        let end = aliyun::cst_now();
+        match client.arms_events(&cfg.region, &start, &end).await {
+            Ok(v) => parts.push(format!("ARMS 正常（{} 条事件）", v.len())),
+            Err(e) => parts.push(format!("ARMS 失败：{e}")),
+        }
+    }
+    if cfg.enable_cms {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let start_ms = now_ms - cfg.window_hours.max(1) as i64 * 3600 * 1000;
+        match client.cms_alert_logs(&cfg.region, start_ms, now_ms).await {
+            Ok((v, _)) => parts.push(format!("CMS 正常（{} 条日志）", v.len())),
+            Err(e) => parts.push(format!("CMS 失败：{e}")),
+        }
+    }
+    if cfg.enable_sls {
+        match client.sls_list_projects(&cfg.region).await {
+            Ok(names) => match aliyun::pick_alert_project(&names, &cfg.region) {
+                Some(p) => parts.push(format!("SLS 正常（告警中心 {p}）")),
+                None => parts.push("SLS 正常，但未找到 sls-alert-* 告警中心项目".to_string()),
+            },
+            Err(e) => parts.push(format!("SLS 失败：{e}")),
+        }
+    }
+    if parts.is_empty() {
+        parts.push("未启用任何数据源".into());
+    }
+    Ok(parts.join("；"))
+}
+
+#[tauri::command]
+fn test_notification(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title("mi-monitor 测试通知")
+        .body("通知链路正常")
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+fn expand_window(win: &tauri::WebviewWindow) {
+    let _ = win.set_size(Size::Logical(LogicalSize::new(320.0, 540.0)));
+}
+
+fn collapse_window(win: &tauri::WebviewWindow) {
+    let _ = win.set_size(Size::Logical(LogicalSize::new(320.0, 44.0)));
+}
+
+#[tauri::command]
+fn set_expanded(app: AppHandle, open: bool) -> Result<(), String> {
+    let win = app.get_webview_window("main").ok_or("主窗口不存在")?;
+    if open {
+        expand_window(&win);
+    } else {
+        collapse_window(&win);
+    }
+    Ok(())
+}
+
+fn toggle_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+        } else {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+}
+
+fn show_settings_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.set_focus();
+        expand_window(&win);
+        let _ = win.emit("open-settings", ());
+    }
+}
+
+fn clamp_position(win: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
+    let width = 320;
+    let height = 44;
+    if let Ok(monitors) = win.available_monitors() {
+        for monitor in monitors {
+            let pos = monitor.position();
+            let size = monitor.size();
+            let right = pos.x + size.width as i32;
+            let bottom = pos.y + size.height as i32;
+            if x >= pos.x - width / 2
+                && x < right - width / 2
+                && y >= pos.y - height / 2
+                && y < bottom - height / 2
+            {
+                return (x.max(pos.x), y.max(pos.y));
+            }
+        }
+    }
+    if let Ok(Some(monitor)) = win.primary_monitor() {
+        let pos = monitor.position();
+        let size = monitor.size();
+        let centered_x = pos.x + ((size.width as i32 - width) / 2).max(0);
+        return (centered_x, pos.y + 80);
+    }
+    (x, y)
+}
+
+fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
+    let toggle = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle, &settings, &quit])?;
+
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("mi-monitor")
+        .menu(&menu)
+        .show_menu_on_left_click(false);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "toggle" => toggle_window(app),
+            "settings" => show_settings_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .invoke_handler(tauri::generate_handler![
+            get_dashboard,
+            get_config,
+            save_config,
+            test_connection,
+            test_notification,
+            set_expanded
+        ])
+        .setup(|app| {
+            let cfg = config::load(app.handle());
+            let pos = cfg.window_pos;
+            app.manage(AppState::new(cfg));
+            if let Some(win) = app.get_webview_window("main") {
+                if let Some((x, y)) = pos {
+                    let (cx, cy) = clamp_position(&win, x, y);
+                    let _ = win.set_position(PhysicalPosition::new(cx, cy));
+                }
+            }
+            setup_tray(app)?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                poller::run(handle).await;
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::Moved(pos) => {
+                if window.label() == "main" {
+                    let state = window.state::<AppState>();
+                    if let Ok(mut cfg) = state.config.write() {
+                        cfg.window_pos = Some((pos.x, pos.y));
+                    }
+                }
+            }
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to build mi-monitor")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                let state = app.state::<AppState>();
+                let cfg = state.config.read().unwrap().clone();
+                let _ = config::save(app, &cfg);
+            }
+        });
+}
