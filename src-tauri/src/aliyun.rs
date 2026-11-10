@@ -92,6 +92,13 @@ fn sls_severity(num: i64) -> &'static str {
     }
 }
 
+/// JSON integer that may be encoded as a number or a numeric string.
+fn json_i64(value: &serde_json::Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|s| s.parse::<i64>().ok()))
+}
+
 pub struct AliyunClient {
     http: reqwest::Client,
     ak: String,
@@ -329,9 +336,12 @@ impl AliyunClient {
             .and_then(|x| x.as_array())
             .cloned()
             .unwrap_or_default();
-        let mut items = Vec::new();
-        // key -> (ts, severity, status)
-        let mut latest: HashMap<String, (i64, String, String)> = HashMap::new();
+        // key -> latest event for that rule/instance/metric:
+        // (ts, alert_ms, severity, status, title, instance, metric)
+        let mut latest: HashMap<
+            String,
+            (i64, i64, String, String, String, Option<String>, Option<String>),
+        > = HashMap::new();
         for log in &logs {
             let rule = log
                 .get("RuleName")
@@ -357,11 +367,7 @@ impl AliyunClient {
                 .get("LevelChange")
                 .and_then(|x| x.as_str())
                 .unwrap_or("");
-            let alert_ms = log
-                .get("AlertTime")
-                .and_then(|x| x.as_str())
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(0);
+            let alert_ms = log.get("AlertTime").and_then(json_i64).unwrap_or(0);
             let ts = alert_ms / 1000;
             let resolved = level == "OK" || level_change.ends_with("->OK");
             let severity = match level.as_str() {
@@ -379,30 +385,35 @@ impl AliyunClient {
             } else {
                 format!("{rule} [{instance}]")
             };
-            items.push(AlertItem {
-                id: format!("cms:{key}:{alert_ms}"),
-                source: "cms".into(),
-                severity: severity.clone(),
-                status: status.clone(),
-                title,
-                instance: if instance.is_empty() {
-                    None
-                } else {
-                    Some(instance.clone())
-                },
-                ts,
-                detail: if metric.is_empty() { None } else { Some(metric) },
+            let instance_opt = if instance.is_empty() {
+                None
+            } else {
+                Some(instance.clone())
+            };
+            let metric_opt = if metric.is_empty() {
+                None
+            } else {
+                Some(metric.clone())
+            };
+            let entry = latest.entry(key).or_insert_with(|| {
+                (
+                    i64::MIN,
+                    0,
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    None,
+                    None,
+                )
             });
-            let entry = latest
-                .entry(key)
-                .or_insert_with(|| (0, String::new(), String::new()));
             if ts >= entry.0 {
-                *entry = (ts, severity, status);
+                *entry = (ts, alert_ms, severity, status, title, instance_opt, metric_opt);
             }
         }
 
+        let mut items = Vec::new();
         let mut stats = SourceStats::default();
-        for (_, (_, severity, status)) in latest {
+        for (key, (ts, alert_ms, severity, status, title, instance, metric)) in latest {
             if status == "active" {
                 match severity.as_str() {
                     "P1" => stats.active_p1 += 1,
@@ -411,8 +422,18 @@ impl AliyunClient {
                     _ => {}
                 }
             }
+            items.push(AlertItem {
+                id: format!("cms:{key}:{severity}:{status}:{alert_ms}"),
+                source: "cms".into(),
+                severity,
+                status,
+                title,
+                instance,
+                ts,
+                detail: metric,
+            });
         }
-        stats.total_24h = items.len() as u32;
+        stats.total_24h = logs.len() as u32;
         Ok((items, stats))
     }
 
@@ -540,7 +561,7 @@ pub fn sls_row_to_item(
     let src_region = row_str(row, "region").unwrap_or_default();
     let instances = row_str(row, "instances").unwrap_or_else(|| "1".to_string());
     Some(AlertItem {
-        id: format!("sls:{name}:{src_region}"),
+        id: format!("sls:{name}:{src_region}:{sev_num}"),
         source: "sls".into(),
         severity: sls_severity(sev_num).to_string(),
         status: "firing".into(),
@@ -566,7 +587,7 @@ pub fn sls_error_row_to_item(
     }
     let count = row_str(row, "c").unwrap_or_else(|| "1".to_string());
     Some(AlertItem {
-        id: format!("sls-err:{name}"),
+        id: format!("sls-err:{name}:{count}"),
         source: "sls".into(),
         severity: "info".into(),
         status: "error".into(),

@@ -202,8 +202,10 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     // Keep only the latest row per (source, alert name, severity) so the
     // feed shows current state per alert rule instead of duplicate events.
     let mut seen_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     all_alerts.retain(|item| {
         seen_keys.insert(format!("{}|{}|{}", item.source, item.title, item.severity))
+            && seen_ids.insert(item.id.clone())
     });
     all_alerts.truncate(80);
 
