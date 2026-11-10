@@ -13,3 +13,7 @@ src-tauri/gen/
 # misc
 *.log
 .DS_Store
+
+# stray screenshots
+*.png
+!src-tauri/icons/*.png
