@@ -2,12 +2,14 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import MiniBar from "./lib/MiniBar.svelte";
   import Panel from "./lib/Panel.svelte";
   import type { Dashboard } from "./lib/types";
 
+  const isPanel = getCurrentWindow().label === "panel";
+
   let dashboard = $state<Dashboard | null>(null);
-  let expanded = $state(false);
   let view = $state<"main" | "settings">("main");
 
   onMount(() => {
@@ -15,10 +17,11 @@
     const unUpdate = listen<Dashboard>("dashboard-update", (e) => {
       dashboard = e.payload;
     });
-    const unSettings = listen("open-settings", () => {
-      expanded = true;
-      view = "settings";
-    });
+    const unSettings = isPanel
+      ? listen("open-settings", () => {
+          view = "settings";
+        })
+      : Promise.resolve(() => {});
     return () => {
       unUpdate.then((f) => f());
       unSettings.then((f) => f());
@@ -26,22 +29,20 @@
   });
 
   async function expand() {
-    expanded = true;
-    await invoke("set_expanded", { open: true });
+    await invoke("show_panel");
   }
 
   async function collapse() {
-    expanded = false;
     view = "main";
-    await invoke("set_expanded", { open: false });
+    await invoke("hide_panel");
   }
 </script>
 
 <div class="root">
-  {#if !expanded}
-    <MiniBar {dashboard} onexpand={expand} />
-  {:else}
+  {#if isPanel}
     <Panel {dashboard} bind:view oncollapse={collapse} />
+  {:else}
+    <MiniBar {dashboard} onexpand={expand} />
   {/if}
 </div>
 

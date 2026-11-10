@@ -8,7 +8,7 @@ mod threshold;
 use state::AppState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WindowEvent};
 
 #[tauri::command]
 fn get_dashboard(state: tauri::State<AppState>) -> model::Dashboard {
@@ -96,49 +96,84 @@ fn test_notification(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn expand_window(win: &tauri::WebviewWindow) {
-    let _ = win.set_size(Size::Logical(LogicalSize::new(320.0, 540.0)));
-}
-
-fn collapse_window(win: &tauri::WebviewWindow) {
-    let _ = win.set_size(Size::Logical(LogicalSize::new(320.0, 44.0)));
+/// Place the panel window right under the bar window, clamped to the monitor.
+fn position_panel(bar: &tauri::WebviewWindow, panel: &tauri::WebviewWindow) {
+    let scale = bar.scale_factor().unwrap_or(1.0);
+    let (bar_x, bar_y, bar_h) = match (bar.outer_position(), bar.outer_size()) {
+        (Ok(p), Ok(s)) => (p.x, p.y, s.height as i32),
+        _ => return,
+    };
+    let (panel_w, panel_h) = match panel.outer_size() {
+        Ok(s) => (s.width as i32, s.height as i32),
+        Err(_) => ((320.0 * scale) as i32, (540.0 * scale) as i32),
+    };
+    let gap = (6.0 * scale) as i32;
+    let mut x = bar_x;
+    let mut y = bar_y + bar_h + gap;
+    if let Ok(Some(monitor)) = panel.current_monitor() {
+        let mpos = monitor.position();
+        let msize = monitor.size();
+        let right = mpos.x + msize.width as i32;
+        let bottom = mpos.y + msize.height as i32;
+        if x + panel_w > right {
+            x = right - panel_w;
+        }
+        if x < mpos.x {
+            x = mpos.x;
+        }
+        if y + panel_h > bottom {
+            y = bar_y - panel_h - gap;
+        }
+        if y < mpos.y {
+            y = mpos.y;
+        }
+    }
+    let _ = panel.set_position(PhysicalPosition::new(x, y));
 }
 
 #[tauri::command]
-fn set_expanded(app: AppHandle, open: bool) -> Result<(), String> {
-    let win = app.get_webview_window("main").ok_or("主窗口不存在")?;
-    if open {
-        expand_window(&win);
-    } else {
-        collapse_window(&win);
+fn show_panel(app: AppHandle) -> Result<(), String> {
+    let bar = app.get_webview_window("main").ok_or("主窗口不存在")?;
+    let panel = app.get_webview_window("panel").ok_or("面板窗口不存在")?;
+    position_panel(&bar, &panel);
+    panel.show().map_err(|e| e.to_string())?;
+    panel.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_panel(app: AppHandle) -> Result<(), String> {
+    if let Some(panel) = app.get_webview_window("panel") {
+        panel.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 fn toggle_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
+    if let Some(bar) = app.get_webview_window("main") {
+        if bar.is_visible().unwrap_or(false) {
+            let _ = bar.hide();
+            if let Some(panel) = app.get_webview_window("panel") {
+                let _ = panel.hide();
+            }
         } else {
-            let _ = win.show();
-            let _ = win.set_focus();
+            let _ = bar.show();
+            let _ = bar.set_focus();
         }
     }
 }
 
 fn show_settings_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.set_focus();
-        expand_window(&win);
-        let _ = win.emit("open-settings", ());
+    let _ = show_panel(app.clone());
+    if let Some(panel) = app.get_webview_window("panel") {
+        let _ = panel.emit("open-settings", ());
     }
 }
 
-fn clamp_position(win: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
+fn clamp_position(bar: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
     let width = 320;
     let height = 44;
-    if let Ok(monitors) = win.available_monitors() {
+    if let Ok(monitors) = bar.available_monitors() {
         for monitor in monitors {
             let pos = monitor.position();
             let size = monitor.size();
@@ -153,7 +188,7 @@ fn clamp_position(win: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
             }
         }
     }
-    if let Ok(Some(monitor)) = win.primary_monitor() {
+    if let Ok(Some(monitor)) = bar.primary_monitor() {
         let pos = monitor.position();
         let size = monitor.size();
         let centered_x = pos.x + ((size.width as i32 - width) / 2).max(0);
@@ -209,16 +244,17 @@ pub fn run() {
             save_config,
             test_connection,
             test_notification,
-            set_expanded
+            show_panel,
+            hide_panel
         ])
         .setup(|app| {
             let cfg = config::load(app.handle());
             let pos = cfg.window_pos;
             app.manage(AppState::new(cfg));
-            if let Some(win) = app.get_webview_window("main") {
+            if let Some(bar) = app.get_webview_window("main") {
                 if let Some((x, y)) = pos {
-                    let (cx, cy) = clamp_position(&win, x, y);
-                    let _ = win.set_position(PhysicalPosition::new(cx, cy));
+                    let (cx, cy) = clamp_position(&bar, x, y);
+                    let _ = bar.set_position(PhysicalPosition::new(cx, cy));
                 }
             }
             setup_tray(app)?;
@@ -235,6 +271,13 @@ pub fn run() {
                     if let Some(state) = window.try_state::<AppState>() {
                         let mut guard = state.config.write().unwrap();
                         guard.window_pos = Some(coords);
+                    }
+                    if let Some(panel) = window.app_handle().get_webview_window("panel") {
+                        if panel.is_visible().unwrap_or(false) {
+                            if let Some(bar) = window.app_handle().get_webview_window("main") {
+                                position_panel(&bar, &panel);
+                            }
+                        }
                     }
                 }
             }

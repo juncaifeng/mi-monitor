@@ -66,8 +66,14 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
         let end = cst_now();
         match client.arms_events(&cfg.region, &start, &end).await {
             Ok(items) => {
+                // ARMS returns one row per evaluation/event, so dedupe by
+                // (alert name, severity) to count distinct active alerts.
+                let mut seen: std::collections::HashSet<(String, String)> =
+                    std::collections::HashSet::new();
                 for item in &items {
-                    if item.status == "active" {
+                    if item.status == "active"
+                        && seen.insert((item.title.clone(), item.severity.clone()))
+                    {
                         match item.severity.as_str() {
                             "P1" => arms_stats.active_p1 += 1,
                             "P2" => arms_stats.active_p2 += 1,
@@ -193,6 +199,12 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     };
 
     all_alerts.sort_by(|a, b| b.ts.cmp(&a.ts));
+    // Keep only the latest row per (source, alert name, severity) so the
+    // feed shows current state per alert rule instead of duplicate events.
+    let mut seen_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    all_alerts.retain(|item| {
+        seen_keys.insert(format!("{}|{}|{}", item.source, item.title, item.severity))
+    });
     all_alerts.truncate(80);
 
     let tray_text = format!(
