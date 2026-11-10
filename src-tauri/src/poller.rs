@@ -65,7 +65,7 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
         let start = cst_start(window_hours);
         let end = cst_now();
         match client.arms_events(&cfg.region, &start, &end).await {
-            Ok(items) => {
+            Ok((items, total)) => {
                 // ARMS returns one row per evaluation/event, so dedupe by
                 // (alert name, severity) to count distinct active alerts.
                 let mut seen: std::collections::HashSet<(String, String)> =
@@ -82,7 +82,7 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
                         }
                     }
                 }
-                arms_stats.total_24h = items.len() as u32;
+                arms_stats.total_24h = total;
                 all_alerts.extend(items);
             }
             Err(e) => errors.push(format!("ARMS: {e}")),

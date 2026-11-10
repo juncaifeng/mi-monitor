@@ -241,26 +241,40 @@ impl AliyunClient {
         region: &str,
         start: &str,
         end: &str,
-    ) -> Result<Vec<AlertItem>, String> {
-        let mut params = BTreeMap::new();
-        params.insert("Page".into(), "1".into());
-        params.insert("Size".into(), "100".into());
-        params.insert("StartTime".into(), start.to_string());
-        params.insert("EndTime".into(), end.to_string());
-        let value = self
-            .rpc(
-                &format!("arms.{region}.aliyuncs.com"),
-                "ListAlertEvents",
-                "2019-08-08",
-                params,
-            )
-            .await?;
-
-        let events = value
-            .pointer("/PageBean/Events")
-            .and_then(|e| e.as_array())
-            .cloned()
-            .unwrap_or_default();
+    ) -> Result<(Vec<AlertItem>, u32), String> {
+        // Fetch up to 3 pages so active alerts beyond the first 100 events
+        // are still seen, and report the real 24h total.
+        let mut events: Vec<Value> = Vec::new();
+        let mut total: i64 = 0;
+        for page in 1..=3 {
+            let mut params = BTreeMap::new();
+            params.insert("Page".into(), page.to_string());
+            params.insert("Size".into(), "100".into());
+            params.insert("StartTime".into(), start.to_string());
+            params.insert("EndTime".into(), end.to_string());
+            let value = self
+                .rpc(
+                    &format!("arms.{region}.aliyuncs.com"),
+                    "ListAlertEvents",
+                    "2019-08-08",
+                    params,
+                )
+                .await?;
+            total = value
+                .pointer("/PageBean/Total")
+                .and_then(|x| x.as_i64())
+                .unwrap_or(total);
+            let page_events = value
+                .pointer("/PageBean/Events")
+                .and_then(|e| e.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let page_len = page_events.len();
+            events.extend(page_events);
+            if page_len < 100 || events.len() as i64 >= total {
+                break;
+            }
+        }
         let mut items = Vec::new();
         for event in events {
             let name = event
@@ -306,7 +320,8 @@ impl AliyunClient {
                     .map(|s| s.to_string()),
             });
         }
-        Ok(items)
+        let fetched = items.len() as u32;
+        Ok((items, total.max(fetched as i64) as u32))
     }
 
     /// CMS DescribeAlertLogList, plus active-state stats derived from the
@@ -346,8 +361,14 @@ impl AliyunClient {
             let rule = log
                 .get("RuleName")
                 .and_then(|x| x.as_str())
-                .unwrap_or("(未命名规则)")
+                .unwrap_or("")
+                .trim()
                 .to_string();
+            let rule = if rule.is_empty() {
+                "(未命名规则)".to_string()
+            } else {
+                rule
+            };
             let instance = log
                 .get("InstanceId")
                 .and_then(|x| x.as_str())

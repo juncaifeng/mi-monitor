@@ -58,7 +58,7 @@ async fn test_connection(state: tauri::State<'_, AppState>) -> Result<String, St
         let start = aliyun::cst_start(cfg.window_hours.max(1) as i64);
         let end = aliyun::cst_now();
         match client.arms_events(&cfg.region, &start, &end).await {
-            Ok(v) => parts.push(format!("ARMS 正常（{} 条事件）", v.len())),
+            Ok((v, _)) => parts.push(format!("ARMS 正常（{} 条事件）", v.len())),
             Err(e) => parts.push(format!("ARMS 失败：{e}")),
         }
     }
