@@ -26,6 +26,17 @@ export interface AlertItem {
   detail: string | null;
 }
 
+export interface MqQueue {
+  queue: string;
+  vhost: string;
+  value: number;
+}
+
+export interface MqStats {
+  backlog: number;
+  queues: MqQueue[];
+}
+
 export interface Dashboard {
   last_poll: string | null;
   poll_ok: boolean;
@@ -35,6 +46,7 @@ export interface Dashboard {
   sls: SourceStats;
   alerts: AlertItem[];
   totals: Totals;
+  mq: MqStats;
 }
 
 export interface ThresholdRule {
@@ -58,6 +70,13 @@ export interface AppConfig {
   enable_arms: boolean;
   enable_cms: boolean;
   enable_sls: boolean;
+  enable_prom: boolean;
+  prom_region: string;
+  prom_instance_id: string;
+  prom_uid: string;
+  prom_product: string;
+  prom_query: string;
+  prom_top_query: string;
   autostart: boolean;
   thresholds: ThresholdRule[];
   window_pos: [number, number] | null;
@@ -72,6 +91,7 @@ export const METRIC_LABELS: Record<string, string> = {
   sls_firing: "SLS 触发中告警数",
   sls_rule_errors: "SLS 规则执行报错数",
   new_p2plus_window: "窗口内新增 P2+ 告警数",
+  mq_backlog: "MQ 积压数",
 };
 
 export const REGIONS = [
@@ -123,4 +143,10 @@ export function fmtTs(ts: number): string {
   const mo = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return `${mo}-${dd} ${hh}:${mm}`;
+}
+
+export function fmtQty(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "0";
+  if (n >= 10000) return `${(n / 1000).toFixed(1)}k`;
+  return String(Math.round(n));
 }

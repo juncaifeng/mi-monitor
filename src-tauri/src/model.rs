@@ -36,6 +36,21 @@ pub struct Totals {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MqQueue {
+    pub queue: String,
+    pub vhost: String,
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MqStats {
+    /// total backlog (sum of rabbitmq_queue_messages_ready)
+    pub backlog: f64,
+    /// top queues by backlog
+    pub queues: Vec<MqQueue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Dashboard {
     pub last_poll: Option<String>,
     pub poll_ok: bool,
@@ -45,4 +60,5 @@ pub struct Dashboard {
     pub sls: SourceStats,
     pub alerts: Vec<AlertItem>,
     pub totals: Totals,
+    pub mq: MqStats,
 }

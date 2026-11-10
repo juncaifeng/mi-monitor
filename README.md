@@ -28,6 +28,20 @@ resize 后不重绘的已知问题。
 - CMS：P2/P3/P4 对应同级
 - SLS：severity 2–3→P1、4–5→P2、6–7→P3、8–9→P4
 
+## MQ 积压（ARMS Prometheus）
+
+除了告警类数据源，还通过 ARMS Prometheus HTTP API 查询 MQ 积压：
+
+- 鉴权：同一套 AK/SK → `GetPrometheusApiToken` 换取 Token（Bearer），Token 缓存 30 分钟
+- 查询地址：`http://{region}.arms.aliyuncs.com:9090/api/v1/prometheus/{实例ID}/{uid}/{product}/{region}/api/v1/query`
+  （该接口只支持 HTTP，9090 端口不支持 TLS）
+- 默认配置：region=`cn-shanghai`、实例 ID=`9947fc4dfc4fb4bdc34ef721b59fca2f`、
+  uid=`1692851808312668`、product=`cloud-product-amqp`
+- 总量 PromQL：`sum(rabbitmq_queue_messages_ready)`（`rabbitmq_queue_accumulation` 在该实例中不存在）
+- Top 队列：`topk(10, sum by (queueName, vHost) (rabbitmq_queue_messages_ready) > 0)`
+- 展示：悬浮条 `MQ` 胶囊 + 面板 MQ 卡片与 Top 队列列表
+- 阈值指标：`mq_backlog`（默认规则：积压 ≥ 100 触发通知，冷却 30 分钟）
+
 ## 告警统计口径
 
 KPI 中的 P1/P2/P3+ 均为**去重后的当前活跃告警数**（按告警规则/名称去重，不是事件条数）：

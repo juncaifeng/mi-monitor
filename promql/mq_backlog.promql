@@ -1,0 +1,1 @@
+sum({__name__=~"rabbitmq_queue_accumulation|rabbitmq_queue_messages_ready"})

@@ -14,6 +14,8 @@ pub struct AppState {
     /// SLS alert names seen firing in the last 24h (name -> last seen unix secs)
     pub sls_firing_names_24h: Mutex<HashMap<String, i64>>,
     pub http: reqwest::Client,
+    /// cached Prometheus API token: (token, fetched unix secs)
+    pub prom_token: RwLock<Option<(String, i64)>>,
 }
 
 impl AppState {
@@ -29,6 +31,7 @@ impl AppState {
             sls_project: RwLock::new(None),
             sls_firing_names_24h: Mutex::new(HashMap::new()),
             http,
+            prom_token: RwLock::new(None),
         }
     }
 }

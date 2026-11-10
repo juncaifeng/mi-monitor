@@ -1,4 +1,4 @@
-use crate::model::{AlertItem, SourceStats};
+use crate::model::{AlertItem, MqQueue, SourceStats};
 use base64::Engine;
 use chrono::{Duration, FixedOffset, TimeZone, Utc};
 use hmac::{Hmac, Mac};
@@ -552,6 +552,120 @@ impl AliyunClient {
             .map(|arr| arr.iter().filter_map(|r| r.as_object().cloned()).collect())
             .unwrap_or_default())
     }
+    /// Get an ARMS Prometheus API token (used as a Bearer token).
+    pub async fn prom_token(&self, region: &str) -> Result<String, String> {
+        let mut params = BTreeMap::new();
+        params.insert("RegionId".into(), region.to_string());
+        let value = self
+            .rpc(
+                &format!("arms.{region}.aliyuncs.com"),
+                "GetPrometheusApiToken",
+                "2019-08-08",
+                params,
+            )
+            .await?;
+        value
+            .get("Token")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string())
+            .ok_or_else(|| "GetPrometheusApiToken 未返回 Token".to_string())
+    }
+
+    /// Query the ARMS Prometheus HTTP API for a cloud-product instance.
+    pub async fn prom_query(
+        &self,
+        region: &str,
+        instance_id: &str,
+        uid: &str,
+        product: &str,
+        token: &str,
+        query: &str,
+    ) -> Result<Value, String> {
+        let url = format!(
+            "http://{region}.arms.aliyuncs.com:9090/api/v1/prometheus/{instance_id}/{uid}/{product}/{region}/api/v1/query"
+        );
+        let resp = self
+            .http
+            .get(&url)
+            .query(&[("query", query)])
+            .header("Authorization", format!("Bearer {token}"))
+            .send()
+            .await
+            .map_err(|e| format!("请求 Prometheus 失败: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!(
+                "Prometheus HTTP {status}: {}",
+                &text[..text.len().min(200)]
+            ));
+        }
+        let value: Value =
+            serde_json::from_str(&text).map_err(|e| format!("解析 Prometheus 响应失败: {e}"))?;
+        if value.get("status").and_then(|x| x.as_str()) != Some("success") {
+            return Err(format!(
+                "Prometheus 查询失败: {}",
+                value
+                    .get("error")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("unknown")
+            ));
+        }
+        Ok(value)
+    }
+}
+
+/// Scalar value from a Prometheus vector response (first result).
+pub fn prom_scalar(value: &Value) -> Option<f64> {
+    value
+        .pointer("/data/result/0/value/1")
+        .and_then(|x| x.as_str())
+        .and_then(|s| s.parse::<f64>().ok())
+}
+
+/// Queue rows from a Prometheus vector response, deduped by (queue, vhost).
+pub fn prom_queues(value: &Value) -> Vec<MqQueue> {
+    let mut out: Vec<MqQueue> = Vec::new();
+    if let Some(rows) = value.pointer("/data/result").and_then(|x| x.as_array()) {
+        for row in rows {
+            let metric = match row.get("metric") {
+                Some(m) => m,
+                None => continue,
+            };
+            let val = match row
+                .pointer("/value/1")
+                .and_then(|x| x.as_str())
+                .and_then(|s| s.parse::<f64>().ok())
+            {
+                Some(v) => v,
+                None => continue,
+            };
+            let queue = metric
+                .get("queueName")
+                .and_then(|x| x.as_str())
+                .unwrap_or("(未知队列)")
+                .to_string();
+            let vhost = metric
+                .get("vHost")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            if let Some(existing) = out
+                .iter_mut()
+                .find(|q| q.queue == queue && q.vhost == vhost)
+            {
+                existing.value += val;
+            } else {
+                out.push(MqQueue {
+                    queue,
+                    vhost,
+                    value: val,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| b.value.partial_cmp(&a.value).unwrap_or(std::cmp::Ordering::Equal));
+    out
 }
 
 /// Pick the alert-center project for `region`, preferring `sls-alert-*-{region}`.

@@ -43,6 +43,7 @@ impl ThresholdRule {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     pub ak: String,
     pub sk: String,
@@ -52,6 +53,15 @@ pub struct AppConfig {
     pub enable_arms: bool,
     pub enable_cms: bool,
     pub enable_sls: bool,
+    /// ARMS Prometheus MQ backlog source
+    pub enable_prom: bool,
+    pub prom_region: String,
+    pub prom_instance_id: String,
+    pub prom_uid: String,
+    pub prom_product: String,
+    pub prom_query: String,
+    pub prom_top_query: String,
+    pub config_version: u32,
     pub autostart: bool,
     pub thresholds: Vec<ThresholdRule>,
     pub window_pos: Option<(i32, i32)>,
@@ -68,6 +78,16 @@ impl Default for AppConfig {
             enable_arms: true,
             enable_cms: true,
             enable_sls: true,
+            enable_prom: true,
+            prom_region: "cn-shanghai".to_string(),
+            prom_instance_id: "9947fc4dfc4fb4bdc34ef721b59fca2f".to_string(),
+            prom_uid: "1692851808312668".to_string(),
+            prom_product: "cloud-product-amqp".to_string(),
+            prom_query: "sum(rabbitmq_queue_messages_ready)".to_string(),
+            prom_top_query:
+                "topk(10, sum by (queueName, vHost) (rabbitmq_queue_messages_ready) > 0)"
+                    .to_string(),
+            config_version: 1,
             autostart: false,
             thresholds: vec![
                 ThresholdRule::new("p1-active", "P1 活跃告警", "active_p1", "gte", 1, 0, 30),
@@ -90,6 +110,7 @@ impl Default for AppConfig {
                     0,
                     60,
                 ),
+                ThresholdRule::new("mq-backlog", "MQ 积压数", "mq_backlog", "gte", 100, 0, 30),
             ],
             window_pos: None,
         }
@@ -106,7 +127,22 @@ fn config_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 pub fn load(app: &tauri::AppHandle) -> AppConfig {
     if let Some(path) = config_path(app) {
         if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(cfg) = serde_json::from_str::<AppConfig>(&text) {
+            if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&text) {
+                // v0 -> v1: add the MQ backlog threshold rule.
+                if cfg.config_version == 0 {
+                    if !cfg.thresholds.iter().any(|r| r.metric == "mq_backlog") {
+                        cfg.thresholds.push(ThresholdRule::new(
+                            "mq-backlog",
+                            "MQ 积压数",
+                            "mq_backlog",
+                            "gte",
+                            100,
+                            0,
+                            30,
+                        ));
+                    }
+                    cfg.config_version = 1;
+                }
                 return cfg;
             }
         }

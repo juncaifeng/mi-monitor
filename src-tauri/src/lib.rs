@@ -79,6 +79,30 @@ async fn test_connection(state: tauri::State<'_, AppState>) -> Result<String, St
             Err(e) => parts.push(format!("SLS 失败：{e}")),
         }
     }
+    if cfg.enable_prom {
+        match client.prom_token(&cfg.prom_region).await {
+            Ok(token) => {
+                match client
+                    .prom_query(
+                        &cfg.prom_region,
+                        &cfg.prom_instance_id,
+                        &cfg.prom_uid,
+                        &cfg.prom_product,
+                        &token,
+                        &cfg.prom_query,
+                    )
+                    .await
+                {
+                    Ok(value) => parts.push(format!(
+                        "MQ 正常（积压 {:.0}）",
+                        aliyun::prom_scalar(&value).unwrap_or(0.0)
+                    )),
+                    Err(e) => parts.push(format!("MQ 查询失败：{e}")),
+                }
+            }
+            Err(e) => parts.push(format!("MQ Token 失败：{e}")),
+        }
+    }
     if parts.is_empty() {
         parts.push("未启用任何数据源".into());
     }

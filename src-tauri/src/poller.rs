@@ -1,9 +1,9 @@
 use crate::aliyun::{
-    cst_now, cst_start, pick_alert_project, sls_error_row_to_item, sls_row_to_item, AliyunClient,
-    SLS_ERROR_QUERY, SLS_FIRING_QUERY,
+    cst_now, cst_start, pick_alert_project, prom_queues, prom_scalar, sls_error_row_to_item,
+    sls_row_to_item, AliyunClient, SLS_ERROR_QUERY, SLS_FIRING_QUERY,
 };
 use crate::config::AppConfig;
-use crate::model::{Dashboard, SourceStats, Totals};
+use crate::model::{Dashboard, MqStats, SourceStats, Totals};
 use crate::state::AppState;
 use crate::threshold;
 use tauri::{AppHandle, Emitter, Manager};
@@ -170,6 +170,16 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
         }
     }
 
+    // ---- MQ backlog via ARMS Prometheus ----
+    let mut mq_stats = MqStats::default();
+    if cfg.enable_prom && !cfg.prom_instance_id.trim().is_empty() && !cfg.prom_uid.trim().is_empty()
+    {
+        match fetch_mq(&client, &state, &cfg).await {
+            Ok(mq) => mq_stats = mq,
+            Err(e) => errors.push(format!("MQ: {e}")),
+        }
+    }
+
     // Rolling 24h firing-name set for SLS activity stats.
     {
         let mut seen = state.sls_firing_names_24h.lock().unwrap();
@@ -210,8 +220,9 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     all_alerts.truncate(80);
 
     let tray_text = format!(
-        "mi-monitor | P1:{} P2:{} P3+:{} | SLS 触发:{}",
-        totals.active_p1, totals.active_p2, totals.active_p3plus, sls_firing_total
+        "mi-monitor | P1:{} P2:{} P3+:{} | SLS 触发:{} | MQ 积压:{:.0}",
+        totals.active_p1, totals.active_p2, totals.active_p3plus, sls_firing_total,
+        mq_stats.backlog
     );
 
     let dashboard = Dashboard {
@@ -227,6 +238,7 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
         sls: sls_stats,
         alerts: all_alerts,
         totals,
+        mq: mq_stats,
     };
 
     // ---- threshold engine ----
@@ -253,4 +265,56 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(tray_text));
     }
+}
+
+/// Fetch the MQ backlog total plus top queues from the ARMS Prometheus API.
+/// The API token is cached in AppState for 30 minutes.
+async fn fetch_mq(
+    client: &AliyunClient,
+    state: &AppState,
+    cfg: &AppConfig,
+) -> Result<MqStats, String> {
+    let now = chrono::Utc::now().timestamp();
+    let token = {
+        let cached = state.prom_token.read().unwrap().clone();
+        match cached {
+            Some((token, fetched_at)) if now - fetched_at < 1800 => token,
+            _ => {
+                let token = client.prom_token(&cfg.prom_region).await?;
+                *state.prom_token.write().unwrap() = Some((token.clone(), now));
+                token
+            }
+        }
+    };
+
+    let total = client
+        .prom_query(
+            &cfg.prom_region,
+            &cfg.prom_instance_id,
+            &cfg.prom_uid,
+            &cfg.prom_product,
+            &token,
+            &cfg.prom_query,
+        )
+        .await?;
+    let backlog = prom_scalar(&total).unwrap_or(0.0);
+
+    let mut queues = Vec::new();
+    if !cfg.prom_top_query.trim().is_empty() {
+        if let Ok(value) = client
+            .prom_query(
+                &cfg.prom_region,
+                &cfg.prom_instance_id,
+                &cfg.prom_uid,
+                &cfg.prom_product,
+                &token,
+                &cfg.prom_top_query,
+            )
+            .await
+        {
+            queues = prom_queues(&value);
+        }
+    }
+
+    Ok(MqStats { backlog, queues })
 }

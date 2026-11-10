@@ -126,6 +126,39 @@
       </section>
 
       <section>
+        <h3>MQ 积压（ARMS Prometheus）</h3>
+        <label class="check"><input type="checkbox" bind:checked={config.enable_prom} /> 启用 MQ 积压监控</label>
+        <div class="field">
+          <label for="prom-region">Prometheus Region</label>
+          <select id="prom-region" bind:value={config.prom_region}>
+            {#each REGIONS as region}
+              <option value={region}>{region}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="field">
+          <label for="prom-instance">实例 ID（URL 中 prometheus 后第一段）</label>
+          <input id="prom-instance" bind:value={config.prom_instance_id} placeholder="9947fc4d..." />
+        </div>
+        <div class="field">
+          <label for="prom-uid">主账号 ID（URL 中第二段）</label>
+          <input id="prom-uid" bind:value={config.prom_uid} placeholder="1692851808312668" />
+        </div>
+        <div class="field">
+          <label for="prom-product">产品（URL 中第三段）</label>
+          <input id="prom-product" bind:value={config.prom_product} placeholder="cloud-product-amqp" />
+        </div>
+        <div class="field">
+          <label for="prom-query">总量 PromQL</label>
+          <input id="prom-query" bind:value={config.prom_query} />
+        </div>
+        <div class="field">
+          <label for="prom-top">Top 队列 PromQL（可留空）</label>
+          <input id="prom-top" bind:value={config.prom_top_query} />
+        </div>
+      </section>
+
+      <section>
         <h3>阈值提醒</h3>
         {#each config.thresholds as rule, index (rule.id)}
           <div class="rule">

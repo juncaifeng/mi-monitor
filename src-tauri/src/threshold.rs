@@ -22,6 +22,7 @@ pub fn metric_value(
         "cms_active" => dash.totals.cms_active as i64,
         "sls_firing" => dash.totals.sls_firing as i64,
         "sls_rule_errors" => dash.totals.sls_rule_errors as i64,
+        "mq_backlog" => dash.mq.backlog.round() as i64,
         "new_p2plus_window" => {
             let cutoff = now - (window_min.max(1) as i64) * 60;
             alerts

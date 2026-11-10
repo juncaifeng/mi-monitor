@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Dashboard } from "./types";
+  import { fmtQty, type Dashboard } from "./types";
   import AlertList from "./AlertList.svelte";
   import Settings from "./Settings.svelte";
 
@@ -37,20 +37,24 @@
   {:else}
     <section class="kpis">
       <div class="tile">
-        <div class="label"><i class="dot p1"></i>P1 活跃</div>
+        <div class="label" title="P1 活跃"><i class="dot p1"></i>P1</div>
         <div class="value">{totals?.active_p1 ?? 0}</div>
       </div>
       <div class="tile">
-        <div class="label"><i class="dot p2"></i>P2 活跃</div>
+        <div class="label" title="P2 活跃"><i class="dot p2"></i>P2</div>
         <div class="value">{totals?.active_p2 ?? 0}</div>
       </div>
       <div class="tile">
-        <div class="label"><i class="dot p3"></i>P3+ 活跃</div>
+        <div class="label" title="P3/P4 活跃"><i class="dot p3"></i>P3+</div>
         <div class="value">{totals?.active_p3plus ?? 0}</div>
       </div>
       <div class="tile">
-        <div class="label"><i class="dot sls"></i>SLS 触发</div>
+        <div class="label" title="SLS 触发中告警"><i class="dot sls"></i>SLS</div>
         <div class="value">{totals?.sls_firing ?? 0}</div>
+      </div>
+      <div class="tile">
+        <div class="label" title="MQ 积压消息数"><i class="dot mq"></i>MQ</div>
+        <div class="value">{fmtQty(dashboard?.mq.backlog)}</div>
       </div>
     </section>
 
@@ -70,6 +74,22 @@
         <span class="src-meta">24h {dashboard?.sls.total_24h ?? 0} 个</span>
         <span class="src-meta">规则报错 {totals?.sls_rule_errors ?? 0}</span>
       </div>
+    </section>
+
+    <section class="mq">
+      <div class="mq-title">
+        <span>MQ 积压 Top</span>
+        <b>{fmtQty(dashboard?.mq.backlog)}</b>
+      </div>
+      {#each (dashboard?.mq.queues ?? []).slice(0, 6) as q (q.queue + '@' + q.vhost)}
+        <div class="mq-row">
+          <span class="mq-q" title={q.queue}>{q.queue}</span>
+          <span class="mq-v" title={q.vhost}>{q.vhost}</span>
+          <b>{fmtQty(q.value)}</b>
+        </div>
+      {:else}
+        <div class="mq-empty">暂无积压队列</div>
+      {/each}
     </section>
 
     <AlertList alerts={dashboard?.alerts ?? []} />
@@ -136,9 +156,9 @@
 
   .kpis {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-    padding: 10px 10px 6px;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    padding: 8px 8px 6px;
     flex: none;
   }
 
@@ -146,20 +166,21 @@
     background: var(--surface-2);
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 7px 8px;
+    padding: 6px;
+    min-width: 0;
   }
 
   .label {
     display: flex;
     align-items: center;
-    gap: 4px;
-    font-size: 10px;
+    gap: 3px;
+    font-size: 9px;
     color: var(--ink-3);
     white-space: nowrap;
   }
 
   .value {
-    font-size: 20px;
+    font-size: 17px;
     font-weight: 650;
     line-height: 1.15;
     margin-top: 2px;
@@ -190,6 +211,10 @@
     background: var(--info);
   }
 
+  .dot.mq {
+    background: var(--good);
+  }
+
   .sources {
     display: flex;
     flex-direction: column;
@@ -215,6 +240,64 @@
 
   .src-meta {
     font-variant-numeric: tabular-nums;
+  }
+
+  .mq {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 12px 6px;
+    flex: none;
+  }
+
+  .mq-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-bottom: 2px;
+  }
+
+  .mq-title b {
+    color: var(--good);
+    font-size: 13px;
+  }
+
+  .mq-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--ink-3);
+  }
+
+  .mq-q {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+  }
+
+  .mq-v {
+    flex: none;
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mq-row b {
+    flex: none;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mq-empty {
+    font-size: 10px;
+    color: var(--ink-3);
   }
 
   footer {

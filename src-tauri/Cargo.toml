@@ -1,6 +1,6 @@
 [package]
 name = "mi-monitor"
-version = "0.1.3"
+version = "0.2.0"
 description = "Desktop floating monitor for Aliyun ARMS / CMS / SLS alerts"
 authors = ["juncaifeng"]
 edition = "2021"
