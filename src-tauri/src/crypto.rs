@@ -10,9 +10,9 @@
 //! AEAD associated data, so parameters/salt/nonce cannot be tampered with.
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use chacha20poly1305::aead::rand_core::RngCore;
-use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
+use getrandom::getrandom;
 use zeroize::Zeroize;
 
 const MAGIC: &[u8; 8] = b"MIMONCFG";
@@ -56,11 +56,13 @@ pub fn encrypt(plaintext: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
     validate_passphrase(passphrase)?;
 
     let mut salt = [0u8; SALT_LEN];
-    OsRng.fill_bytes(&mut salt);
+    getrandom(&mut salt).map_err(|e| format!("随机数生成失败: {e}"))?;
+    let mut nonce_bytes = [0u8; NONCE_LEN];
+    getrandom(&mut nonce_bytes).map_err(|e| format!("随机数生成失败: {e}"))?;
+    let nonce = *XNonce::from_slice(&nonce_bytes);
 
     let mut key = derive_key(passphrase, &salt, M_COST_KIB, T_COST, P_COST)?;
     let cipher = XChaCha20Poly1305::new(Key::from_slice(&key));
-    let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
 
     let mut header = Vec::with_capacity(HEADER_LEN);
     header.extend_from_slice(MAGIC);
