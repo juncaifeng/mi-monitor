@@ -58,6 +58,32 @@ KPI 中的 P1/P2/P3+ 均为**去重后的当前活跃告警数**（按告警规�
   SLS 为应用运行期间滚动 24h 内出现过的触发告警名称数
 - SLS「规则报错」= 最近 15 分钟内 `alert.status = error` 的告警规则数
 
+## Android（APK + 桌面小组件）
+
+Android 端与桌面端共用 Tauri 工程和前端，小组件用原生 Kotlin 实现：
+
+- **桌面小组件**：`MqWidgetProvider` + `RemoteViews`，显示 P1 / P2 / P3+ / MQ 积压
+- **前台服务**：`MonitorService` 每 60 秒轮询 ARMS / CMS / Prometheus，更新小组件和常驻通知
+- **锁屏可见**：常驻通知在锁屏上显示；小米 HyperOS 的锁屏小组件没有公开第三方 API，因此不做
+- **配置来源**：读取 Tauri 写入的 `settings.json`（AK/SK、region、MQ Prometheus 配置、阈值）
+- **权限**：Android 13+ 首次启动会申请通知权限；小米需在系统设置中允许自启动/后台运行，避免服务被杀
+
+原生代码放在 `android/overlay/`，由 `scripts/android_overlay.py` 在 CI 中注入 Tauri 生成的
+`src-tauri/gen/android` 工程（生成目录不入库）。
+
+CI：`.github/workflows/android.yml`
+
+- push `dev`（相关路径变更）→ 构建 debug APK（arm64）→ 上传 artifact
+- push tag `android-v*` → 构建 APK 并创建 GitHub Release
+
+本地如需构建（需要 JDK 17 + Android SDK/NDK）：
+
+```bash
+npx tauri android init --ci
+python scripts/android_overlay.py
+npx tauri android build --debug --apk --target aarch64 --config src-tauri/tauri.android.conf.json
+```
+
 ## 构建与发布（全程在 CI，不在本地构建）
 
 - `dev` 分支每次 push → **dev-ci** 自动构建 debug 安装包并上传 artifact（14 天保留）

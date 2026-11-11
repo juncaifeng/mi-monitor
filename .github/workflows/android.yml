@@ -1,0 +1,83 @@
+name: android-ci
+
+on:
+  push:
+    branches: [dev]
+    tags: ["android-v*"]
+    paths:
+      - "android/**"
+      - "scripts/android_overlay.py"
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android.yml"
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: android
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install NDK and SDK packages
+        run: |
+          sdkmanager --install "ndk;26.1.10909125" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - name: Init Android project
+        run: npx tauri android init --ci
+
+      - name: Apply native widget overlay
+        run: python3 scripts/android_overlay.py
+
+      - name: Build APK (arm64)
+        run: npx tauri android build --debug --apk --target aarch64 --config src-tauri/tauri.android.conf.json
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist-android
+          find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -print
+          find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -exec cp {} dist-android/mi-monitor-android.apk \;
+          ls -la dist-android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi-monitor-android-${{ github.sha }}
+          path: dist-android/*.apk
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-android/*.apk
+          generate_release_notes: true

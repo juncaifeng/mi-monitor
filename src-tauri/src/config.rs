@@ -124,8 +124,28 @@ fn config_path(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join("settings.json"))
 }
 
+/// Settings path used before the identifier was made Android-safe
+/// (`com.juncaifeng.mi-monitor` -> `com.juncaifeng.mimonitor`).
+fn legacy_config_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let current = config_path(app)?;
+    let dir = current.parent()?;
+    let root = dir.parent()?;
+    Some(root.join("com.juncaifeng.mi-monitor").join("settings.json"))
+}
+
 pub fn load(app: &tauri::AppHandle) -> AppConfig {
     if let Some(path) = config_path(app) {
+        // First run with the new identifier: copy settings from the old path.
+        if !path.exists() {
+            if let Some(legacy) = legacy_config_path(app) {
+                if legacy.exists() {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = std::fs::copy(&legacy, &path);
+                }
+            }
+        }
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&text) {
                 // v0 -> v1: add the MQ backlog threshold rule.
@@ -156,5 +176,15 @@ pub fn save(app: &tauri::AppHandle, cfg: &AppConfig) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let text = serde_json::to_string_pretty(cfg).map_err(|e| format!("序列化配置失败: {e}"))?;
-    std::fs::write(&path, text).map_err(|e| format!("写入配置失败: {e}"))
+    std::fs::write(&path, &text).map_err(|e| format!("写入配置失败: {e}"))?;
+    // Android: the foreground service reads settings.json from the app data
+    // dir (filesDir) directly, so keep a copy there.
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(dir) = app.path().app_data_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("settings.json"), &text);
+        }
+    }
+    Ok(())
 }

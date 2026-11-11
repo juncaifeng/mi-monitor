@@ -262,9 +262,12 @@ async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     *state.dashboard.write().unwrap() = dashboard;
     let _ = app.emit("dashboard-update", snapshot);
 
+    #[cfg(not(target_os = "android"))]
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(tray_text));
     }
+    #[cfg(target_os = "android")]
+    let _ = tray_text;
 }
 
 /// Fetch the MQ backlog total plus top queues from the ARMS Prometheus API.

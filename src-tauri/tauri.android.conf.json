@@ -1,0 +1,20 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "mi-monitor",
+        "width": 360,
+        "height": 640,
+        "resizable": false,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "skipTaskbar": false,
+        "shadow": false,
+        "visible": true,
+        "center": true
+      }
+    ]
+  }
+}

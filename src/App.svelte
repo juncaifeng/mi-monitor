@@ -3,16 +3,28 @@
   import { listen } from "@tauri-apps/api/event";
   import { invoke } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import {
+    isPermissionGranted,
+    requestPermission,
+  } from "@tauri-apps/plugin-notification";
   import MiniBar from "./lib/MiniBar.svelte";
   import Panel from "./lib/Panel.svelte";
   import type { Dashboard } from "./lib/types";
 
-  const isPanel = getCurrentWindow().label === "panel";
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  const isPanel = getCurrentWindow().label === "panel" || isAndroid;
 
   let dashboard = $state<Dashboard | null>(null);
   let view = $state<"main" | "settings">("main");
 
   onMount(() => {
+    if (isAndroid) {
+      isPermissionGranted()
+        .then((granted) => {
+          if (!granted) requestPermission();
+        })
+        .catch(() => {});
+    }
     invoke<Dashboard>("get_dashboard").then((d) => (dashboard = d));
     const unUpdate = listen<Dashboard>("dashboard-update", (e) => {
       dashboard = e.payload;
@@ -34,19 +46,28 @@
 
   async function collapse() {
     view = "main";
-    await invoke("hide_panel");
+    if (!isAndroid) await invoke("hide_panel");
   }
 </script>
 
-<div class="root">
+<div class="root" class:android={isAndroid}>
   {#if isPanel}
-    <Panel {dashboard} bind:view oncollapse={collapse} />
+    <Panel {dashboard} bind:view oncollapse={collapse} showCollapse={!isAndroid} />
   {:else}
     <MiniBar {dashboard} onexpand={expand} />
   {/if}
 </div>
 
 <style>
+  .root.android {
+    width: 100%;
+    height: 100vh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background: #1a1a19;
+  }
+
   .root {
     width: 320px;
     height: 100vh;

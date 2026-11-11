@@ -7,10 +7,12 @@
     dashboard,
     view = $bindable(),
     oncollapse,
+    showCollapse = true,
   }: {
     dashboard: Dashboard | null;
     view: "main" | "settings";
     oncollapse: () => void;
+    showCollapse?: boolean;
   } = $props();
 
   const totals = $derived(dashboard?.totals);
@@ -27,7 +29,9 @@
         <button class="icon-btn" onclick={() => (view = "main")} title="返回">←</button>
       {:else}
         <button class="icon-btn" onclick={() => (view = "settings")} title="设置">⚙</button>
-        <button class="icon-btn" onclick={oncollapse} title="收起为悬浮条">▾</button>
+        {#if showCollapse}
+          <button class="icon-btn" onclick={oncollapse} title="收起为悬浮条">▾</button>
+        {/if}
       {/if}
     </div>
   </header>

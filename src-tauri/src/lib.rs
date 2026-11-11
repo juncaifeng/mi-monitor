@@ -6,7 +6,9 @@ mod state;
 mod threshold;
 
 use state::AppState;
+#[cfg(not(target_os = "android"))]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(not(target_os = "android"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WindowEvent};
 
@@ -27,11 +29,14 @@ fn save_config(
     config: config::AppConfig,
 ) -> Result<(), String> {
     let mut cfg = config;
-    use tauri_plugin_autostart::ManagerExt;
-    if cfg.autostart {
-        let _ = app.autolaunch().enable();
-    } else {
-        let _ = app.autolaunch().disable();
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        if cfg.autostart {
+            let _ = app.autolaunch().enable();
+        } else {
+            let _ = app.autolaunch().disable();
+        }
     }
     if cfg.window_pos.is_none() {
         cfg.window_pos = state.config.read().unwrap().window_pos;
@@ -121,6 +126,7 @@ fn test_notification(app: AppHandle) -> Result<(), String> {
 }
 
 /// Place the panel window right under the bar window, clamped to the monitor.
+#[cfg(not(target_os = "android"))]
 fn position_panel(bar: &tauri::WebviewWindow, panel: &tauri::WebviewWindow) {
     let scale = bar.scale_factor().unwrap_or(1.0);
     let (bar_x, bar_y, bar_h) = match (bar.outer_position(), bar.outer_size()) {
@@ -157,22 +163,31 @@ fn position_panel(bar: &tauri::WebviewWindow, panel: &tauri::WebviewWindow) {
 
 #[tauri::command]
 fn show_panel(app: AppHandle) -> Result<(), String> {
-    let bar = app.get_webview_window("main").ok_or("主窗口不存在")?;
-    let panel = app.get_webview_window("panel").ok_or("面板窗口不存在")?;
-    position_panel(&bar, &panel);
-    panel.show().map_err(|e| e.to_string())?;
-    panel.set_focus().map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let bar = app.get_webview_window("main").ok_or("主窗口不存在")?;
+        let panel = app.get_webview_window("panel").ok_or("面板窗口不存在")?;
+        position_panel(&bar, &panel);
+        panel.show().map_err(|e| e.to_string())?;
+        panel.set_focus().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "android")]
+    let _ = app;
     Ok(())
 }
 
 #[tauri::command]
 fn hide_panel(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
     if let Some(panel) = app.get_webview_window("panel") {
         panel.hide().map_err(|e| e.to_string())?;
     }
+    #[cfg(target_os = "android")]
+    let _ = app;
     Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 fn toggle_window(app: &AppHandle) {
     if let Some(bar) = app.get_webview_window("main") {
         if bar.is_visible().unwrap_or(false) {
@@ -187,6 +202,7 @@ fn toggle_window(app: &AppHandle) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn show_settings_window(app: &AppHandle) {
     let _ = show_panel(app.clone());
     if let Some(panel) = app.get_webview_window("panel") {
@@ -194,6 +210,7 @@ fn show_settings_window(app: &AppHandle) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn clamp_position(bar: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
     let width = 320;
     let height = 44;
@@ -221,6 +238,7 @@ fn clamp_position(bar: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
     (x, y)
 }
 
+#[cfg(not(target_os = "android"))]
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
@@ -255,13 +273,17 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder.plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
-        ))
+        ));
+    }
+    builder
         .invoke_handler(tauri::generate_handler![
             get_dashboard,
             get_config,
@@ -273,22 +295,33 @@ pub fn run() {
         ])
         .setup(|app| {
             let cfg = config::load(app.handle());
-            let pos = cfg.window_pos;
+            let window_pos = cfg.window_pos;
             app.manage(AppState::new(cfg));
-            if let Some(bar) = app.get_webview_window("main") {
-                if let Some((x, y)) = pos {
-                    let (cx, cy) = clamp_position(&bar, x, y);
-                    let _ = bar.set_position(PhysicalPosition::new(cx, cy));
+            #[cfg(not(target_os = "android"))]
+            {
+                if let Some(bar) = app.get_webview_window("main") {
+                    if let Some((x, y)) = window_pos {
+                        let (cx, cy) = clamp_position(&bar, x, y);
+                        let _ = bar.set_position(PhysicalPosition::new(cx, cy));
+                    }
                 }
+                setup_tray(app)?;
             }
-            setup_tray(app)?;
+            #[cfg(target_os = "android")]
+            let _ = window_pos;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 poller::run(handle).await;
             });
             Ok(())
         })
-        .on_window_event(|window, event| match event {
+        .on_window_event(|window, event| {
+            #[cfg(target_os = "android")]
+            {
+                let _ = (window, event);
+            }
+            #[cfg(not(target_os = "android"))]
+            match event {
             WindowEvent::Moved(pos) => {
                 if window.label() == "main" {
                     let coords = (pos.x, pos.y);
@@ -310,6 +343,7 @@ pub fn run() {
                 let _ = window.hide();
             }
             _ => {}
+            }
         })
         .build(tauri::generate_context!())
         .expect("failed to build mi-monitor")
