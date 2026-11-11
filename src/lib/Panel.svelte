@@ -21,7 +21,7 @@
 <div class="panel">
   <header>
     <div class="brand">
-      <span class="logo">◮</span>
+      <span class="logo">▲</span>
       mi-monitor
     </div>
     <div class="actions">
@@ -113,7 +113,7 @@
   .panel {
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: 100%;
     overflow: hidden;
   }
 

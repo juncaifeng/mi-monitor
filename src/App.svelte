@@ -66,6 +66,9 @@
     border: none;
     box-shadow: none;
     background: #1a1a19;
+    box-sizing: border-box;
+    padding-top: max(env(safe-area-inset-top, 0px), 30px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
   }
 
   .root {
