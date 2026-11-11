@@ -83,6 +83,11 @@
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    if (file.size > 1_048_576) {
+      message = "文件过大（上限 1 MB）";
+      input.value = "";
+      return;
+    }
     selectedFileName = file.name;
     const buffer = new Uint8Array(await file.arrayBuffer());
     importBytes = Array.from(buffer);
@@ -241,7 +246,7 @@
         <input
           class="file"
           type="file"
-          accept=".mienc,application/octet-stream"
+          accept=".mienc,application/octet-stream,*/*"
           bind:this={fileInput}
           onchange={onFileSelected}
         />

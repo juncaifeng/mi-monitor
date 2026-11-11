@@ -151,6 +151,10 @@ fn import_config_encrypted(
 ) -> Result<(), String> {
     use zeroize::Zeroize;
 
+    if bytes.len() > 1_048_576 {
+        return Err("文件过大（上限 1 MB）".to_string());
+    }
+
     let mut json = crypto::decrypt(&bytes, &passphrase)?;
     let parsed = serde_json::from_slice::<config::AppConfig>(&json);
     json.zeroize();
