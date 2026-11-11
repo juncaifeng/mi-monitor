@@ -17,3 +17,4 @@ src-tauri/gen/
 # stray screenshots
 *.png
 !src-tauri/icons/*.png
+!android/overlay/res/**/*.png
