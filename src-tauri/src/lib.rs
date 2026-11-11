@@ -1,5 +1,6 @@
 mod aliyun;
 mod config;
+mod crypto;
 mod model;
 mod poller;
 mod state;
@@ -112,6 +113,69 @@ async fn test_connection(state: tauri::State<'_, AppState>) -> Result<String, St
         parts.push("未启用任何数据源".into());
     }
     Ok(parts.join("；"))
+}
+
+/// Export the current configuration as a passphrase-encrypted file.
+/// The file is written to the user's Downloads directory.
+#[tauri::command]
+fn export_config_encrypted(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    passphrase: String,
+) -> Result<String, String> {
+    use zeroize::Zeroize;
+
+    let mut cfg = state.config.read().unwrap().clone();
+    cfg.window_pos = None;
+    let mut json = serde_json::to_vec(&cfg).map_err(|e| format!("序列化配置失败: {e}"))?;
+    let blob = crypto::encrypt(&json, &passphrase)?;
+    json.zeroize();
+
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|e| format!("无法定位导出目录: {e}"))?;
+    let path = dir.join("mi-monitor-config.mienc");
+    std::fs::write(&path, &blob).map_err(|e| format!("写入文件失败: {e}"))?;
+    Ok(path.display().to_string())
+}
+
+/// Import a passphrase-encrypted configuration file.
+#[tauri::command]
+fn import_config_encrypted(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    bytes: Vec<u8>,
+    passphrase: String,
+) -> Result<(), String> {
+    use zeroize::Zeroize;
+
+    let mut json = crypto::decrypt(&bytes, &passphrase)?;
+    let parsed = serde_json::from_slice::<config::AppConfig>(&json);
+    json.zeroize();
+    let mut cfg = parsed.map_err(|_| "配置文件内容不正确".to_string())?;
+
+    // Keep the local window position; it is device-specific.
+    cfg.window_pos = state.config.read().unwrap().window_pos;
+
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        if cfg.autostart {
+            let _ = app.autolaunch().enable();
+        } else {
+            let _ = app.autolaunch().disable();
+        }
+    }
+
+    let region_changed = state.config.read().unwrap().region != cfg.region;
+    config::save(&app, &cfg)?;
+    *state.config.write().unwrap() = cfg;
+    if region_changed {
+        *state.sls_project.write().unwrap() = None;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -290,6 +354,8 @@ pub fn run() {
             save_config,
             test_connection,
             test_notification,
+            export_config_encrypted,
+            import_config_encrypted,
             show_panel,
             hide_panel
         ])

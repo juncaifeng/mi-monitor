@@ -8,6 +8,12 @@
   let message = $state("");
   let busy = $state(false);
 
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  let passphrase = $state("");
+  let importBytes = $state<number[] | null>(null);
+  let selectedFileName = $state("");
+  let fileInput = $state<HTMLInputElement>();
+
   let newMetric = $state("active_p1");
   let newValue = $state(1);
   let newCooldown = $state(30);
@@ -52,6 +58,60 @@
       message = "测试通知已发送";
     } catch (e) {
       message = `通知失败：${e}`;
+    }
+  }
+
+  async function exportConfig() {
+    if (!passphrase) {
+      message = "请先输入加密口令";
+      return;
+    }
+    busy = true;
+    message = "";
+    try {
+      const path = await invoke<string>("export_config_encrypted", { passphrase });
+      message = `已导出到：${path}`;
+      passphrase = "";
+    } catch (e) {
+      message = `导出失败：${e}`;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onFileSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    selectedFileName = file.name;
+    const buffer = new Uint8Array(await file.arrayBuffer());
+    importBytes = Array.from(buffer);
+    message = "";
+  }
+
+  async function importConfig() {
+    if (!importBytes) {
+      message = "请先选择加密文件";
+      return;
+    }
+    if (!passphrase) {
+      message = "请输入口令";
+      return;
+    }
+    busy = true;
+    message = "";
+    try {
+      await invoke("import_config_encrypted", { bytes: importBytes, passphrase });
+      config = await invoke<AppConfig>("get_config");
+      message = "配置已导入，下一轮轮询生效";
+      passphrase = "";
+      importBytes = null;
+      selectedFileName = "";
+      if (fileInput) fileInput.value = "";
+    } catch (e) {
+      message = `导入失败：${e}`;
+    } finally {
+      busy = false;
     }
   }
 
@@ -159,6 +219,42 @@
       </section>
 
       <section>
+        <h3>配置迁移（加密）</h3>
+        <div class="hint">
+          使用 Argon2id + XChaCha20-Poly1305 加密，口令至少 12 位。请通过安全渠道单独传递口令。
+        </div>
+        <div class="field">
+          <label for="mig-pass">加密口令</label>
+          <input
+            id="mig-pass"
+            type="password"
+            bind:value={passphrase}
+            placeholder="至少 12 位"
+            autocomplete="new-password"
+          />
+        </div>
+        {#if !isAndroid}
+          <div class="row">
+            <button class="ghost" onclick={exportConfig} disabled={busy}>导出加密配置</button>
+          </div>
+        {/if}
+        <input
+          class="file"
+          type="file"
+          accept=".mienc,application/octet-stream"
+          bind:this={fileInput}
+          onchange={onFileSelected}
+        />
+        <div class="row">
+          <button class="ghost" onclick={() => fileInput?.click()} disabled={busy}>选择加密文件</button>
+          <button class="primary" onclick={importConfig} disabled={busy || !importBytes}>导入配置</button>
+        </div>
+        {#if selectedFileName}
+          <div class="hint">已选择：{selectedFileName}</div>
+        {/if}
+      </section>
+
+      <section>
         <h3>阈值提醒</h3>
         {#each config.thresholds as rule, index (rule.id)}
           <div class="rule">
@@ -254,6 +350,17 @@
   .field input,
   .field select {
     width: 100%;
+  }
+
+  .hint {
+    font-size: 10px;
+    color: var(--ink-3);
+    line-height: 1.5;
+    margin: 2px 0 6px;
+  }
+
+  .file {
+    display: none;
   }
 
   .row {

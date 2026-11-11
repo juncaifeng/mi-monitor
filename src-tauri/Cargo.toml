@@ -1,6 +1,6 @@
 [package]
 name = "mi-monitor"
-version = "0.3.2"
+version = "0.4.0"
 description = "Desktop floating monitor for Aliyun ARMS / CMS / SLS alerts"
 authors = ["juncaifeng"]
 edition = "2021"
@@ -26,6 +26,9 @@ sha1 = "0.10"
 md-5 = "0.10"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+zeroize = "1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri-plugin-autostart = "2"

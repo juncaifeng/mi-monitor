@@ -84,6 +84,19 @@ python scripts/android_overlay.py
 npx tauri android build --debug --apk --target aarch64 --config src-tauri/tauri.android.conf.json
 ```
 
+## 配置迁移（加密导入/导出）
+
+桌面端可把全部配置（AK/SK、region、Prometheus/MQ、阈值规则）导出为加密文件，
+传到手机后在 App 设置里导入，避免在手机上重复录入。
+
+- **算法**：Argon2id 派生密钥（64 MiB 内存、3 轮、1 并行）→ XChaCha20-Poly1305 AEAD
+- **文件格式**：`MIMONCFG` magic + 版本 + KDF 参数 + 16 字节随机 salt + 24 字节随机 nonce + 密文
+- **完整性**：整个头部（算法参数/salt/nonce）作为 AEAD 附加数据认证，篡改会解密失败
+- **口令要求**：至少 12 位；口令不会写入文件，需通过安全渠道单独传递
+- **文件位置**：桌面端导出到系统「下载」目录 `mi-monitor-config.mienc`
+- **导入**：手机 App → 设置 → 配置迁移 → 选择文件 + 输入口令；导入后 60 秒内前台服务生效
+- **注意**：导出内容不含窗口位置（设备相关）；导入会覆盖手机端现有配置
+
 ## 构建与发布（全程在 CI，不在本地构建）
 
 - `dev` 分支每次 push → **dev-ci** 自动构建 debug 安装包并上传 artifact（14 天保留）
