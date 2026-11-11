@@ -30,6 +30,9 @@ uuid = { version = "1", features = ["v4"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri-plugin-autostart = "2"
 
+[profile.dev]
+strip = "debuginfo"
+
 [profile.release]
 codegen-units = 1
 lto = true
