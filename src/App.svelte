@@ -67,8 +67,16 @@
     box-shadow: none;
     background: #1a1a19;
     box-sizing: border-box;
-    padding-top: max(env(safe-area-inset-top, 0px), 30px);
-    padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+    /* Plain fallbacks first: guaranteed even if env() is unsupported. */
+    padding-top: 36px;
+    padding-bottom: 24px;
+  }
+
+  @supports (padding-top: env(safe-area-inset-top)) {
+    .root.android {
+      padding-top: max(env(safe-area-inset-top), 36px);
+      padding-bottom: max(env(safe-area-inset-bottom), 24px);
+    }
   }
 
   .root {

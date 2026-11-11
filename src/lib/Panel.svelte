@@ -1,5 +1,11 @@
 <script lang="ts">
+  import { getVersion } from "@tauri-apps/api/app";
   import { fmtQty, type Dashboard } from "./types";
+
+  let version = $state("");
+  getVersion()
+    .then((v) => (version = v))
+    .catch(() => {});
   import AlertList from "./AlertList.svelte";
   import Settings from "./Settings.svelte";
 
@@ -100,11 +106,16 @@
 
     <footer>
       {#if dashboard?.error}
-        <span class="foot-err" title={dashboard.error}>{dashboard.error}</span>
+        <button class="foot-err" title="点击进入设置" onclick={() => (view = "settings")}>
+          {dashboard.error}
+        </button>
       {:else}
         <span class="foot-ok">轮询正常</span>
       {/if}
-      <span class="foot-time">{dashboard?.last_poll ?? "--:--:--"}</span>
+      <span class="foot-right">
+        {#if version}<span class="foot-ver">v{version}</span>{/if}
+        <span class="foot-time">{dashboard?.last_poll ?? "--:--:--"}</span>
+      </span>
     </footer>
   {/if}
 </div>
@@ -146,8 +157,8 @@
   }
 
   .icon-btn {
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
     border-radius: 6px;
     color: var(--ink-3);
     font-size: 13px;
@@ -321,10 +332,28 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: left;
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 10px;
+    cursor: pointer;
   }
 
   .foot-ok {
     color: var(--good);
+  }
+
+  .foot-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .foot-ver {
+    color: var(--ink-3);
+    opacity: 0.7;
   }
 
   .foot-time {
