@@ -44,7 +44,7 @@ jobs:
           workspaces: src-tauri -> target
           key: android
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
 
       - name: Install NDK and SDK packages
         run: |
