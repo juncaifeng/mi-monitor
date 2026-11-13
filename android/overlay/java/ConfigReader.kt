@@ -1,6 +1,7 @@
 package __PKG__
 
 import android.content.Context
+import android.os.Build
 import org.json.JSONObject
 import java.io.File
 
@@ -28,7 +29,15 @@ data class MonitorConfig(
  */
 object ConfigReader {
     fun read(context: Context): MonitorConfig? {
+        // Tauri's app_config_dir on Android resolves to activity.dataDir
+        // (e.g. /data/user/0/<package>/settings.json), not filesDir.
+        val dataDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            context.dataDir
+        } else {
+            File(context.applicationInfo.dataDir)
+        }
         val candidates = listOf(
+            File(dataDir, "settings.json"),
             File(context.filesDir, "settings.json"),
             File(File(context.filesDir, "files"), "settings.json"),
             File(context.getExternalFilesDir(null), "settings.json"),
