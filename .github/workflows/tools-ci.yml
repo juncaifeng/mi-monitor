@@ -1,0 +1,32 @@
+name: tools-ci
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "tools/mi-alert/**"
+      - ".claude/skills/**"
+      - "docs/alert-analysis/**"
+      - "memory/**"
+      - ".github/workflows/tools-ci.yml"
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check
+        run: python -m compileall -q tools/mi-alert/mi_alert
+
+      - name: Unit tests
+        env:
+          PYTHONPATH: tools/mi-alert
+        run: python -m unittest discover -s tools/mi-alert/tests -v
