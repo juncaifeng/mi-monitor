@@ -28,10 +28,21 @@ export const api = {
   sessions: (o: ApiOptions) =>
     request<{ sessions: ChatSession[] }>(o, "/api/sessions").then((r) => r.sessions),
   session: (o: ApiOptions, id: string) =>
-    request<{ id: string; title: string; messages: Array<{ role: string; content: string }> }>(
-      o,
-      `/api/sessions/${id}`,
-    ),
+    request<{
+      id: string;
+      title: string;
+      tokens?: number;
+      context_limit?: number;
+      compacted_count?: number;
+      messages: Array<{ role: string; content: string; compacted?: boolean }>;
+    }>(o, `/api/sessions/${id}`),
+  compactSession: (o: ApiOptions, id: string) =>
+    request<{
+      summary: string;
+      before_tokens: number;
+      after_tokens: number;
+      compacted: number;
+    }>(o, `/api/sessions/${id}/compact`, { method: "POST" }),
   createSession: (o: ApiOptions) =>
     request<ChatSession>(o, "/api/sessions", { method: "POST", body: "{}" }),
   deleteSession: (o: ApiOptions, id: string) =>

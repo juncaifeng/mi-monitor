@@ -17,6 +17,9 @@ class Settings:
     api_key: str = ""
     temperature: float = 0.2
     max_steps: int = 20
+    context_token_limit: int = 32000
+    compact_ratio: float = 0.7
+    keep_recent: int = 6
     service_token: str = ""
 
 

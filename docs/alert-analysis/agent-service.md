@@ -39,6 +39,30 @@ cd agent-service && python -m uvicorn app.main:app --host 0.0.0.0 --port 8787
 
 未启动时，对话页会提示“无法连接 Agent 服务”。
 
+## 上下文压缩
+
+会话变长时自动压缩历史，避免超出模型上下文：
+
+- **触发条件**：`历史 + 系统提示` 估算 token ≥ `context_token_limit × compact_ratio`
+  （默认 32000 × 0.7），且至少保留 `keep_recent`（默认 6）条最近消息
+- **压缩方式**：调用 `.claude/skills/conversation-compaction/SKILL.md` 作为总结提示词，
+  保留告警 ID、结论、证据、未决问题；旧消息标记为 compacted，只保留摘要 + 最近消息
+- **手动触发**：对话页顶部「压缩」按钮 → `POST /api/sessions/{id}/compact`
+- **流式反馈**：SSE 推送 `compaction`（start/done/error）与 `context`（tokens/limit）事件
+- **配置**：`context_token_limit` / `compact_ratio` / `keep_recent`（`/api/settings` 或 config.json）
+
+## 常用技能收藏
+
+- 技能选择器（`/ 技能`）每项有 ☆/★ 收藏按钮
+- 收藏结果保存在浏览器 localStorage，显示在输入框上方的「常用」区域，点击即添加到本次消息
+- 收藏是本地偏好，不写入服务端
+
+## 快速呼出对话窗口
+
+- **全局快捷键**：默认 `Ctrl+Alt+M`（可在设置 → AI 深度分析中修改，留空禁用）
+- **托盘菜单**：「打开对话」
+- **面板**：💬 进入面板内对话页；对话页的「在新窗口打开」进入独立窗口
+
 ## 多供应商
 
 供应商 schema 在 `agent-service/providers.yaml`（可直接编辑，重启生效）。
@@ -78,6 +102,7 @@ cd agent-service && python -m uvicorn app.main:app --host 0.0.0.0 --port 8787
 | GET/POST | `/api/sessions` | 会话列表 / 新建 |
 | GET/PATCH/DELETE | `/api/sessions/{id}` | 会话详情 / 重命名 / 删除 |
 | POST | `/api/chat` | `{session_id?, message, alert_ids[], skills[]}` → `{job_id, session_id}` |
+| POST | `/api/sessions/{id}/compact` | 手动压缩上下文（返回摘要与 tokens） |
 | GET | `/api/jobs/{id}` | 状态/报告/落库路径 |
 | GET | `/api/jobs/{id}/events` | SSE：status / thinking / tool_call / tool_result / text / report / saved / warn / error / end |
 

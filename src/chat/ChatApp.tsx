@@ -90,6 +90,17 @@ export default function ChatApp(props: ChatProps) {
   const [alertOptions, setAlertOptions] = useState<AgentAlert[]>([]);
   const [alertQuery, setAlertQuery] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [contextTokens, setContextTokens] = useState(0);
+  const [contextLimit, setContextLimit] = useState(32000);
+  const [compacting, setCompacting] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("mi.favoriteSkills") || "[]");
+    } catch {
+      return [];
+    }
+  });
   const booted = useRef(false);
   const sendRef = useRef<(text: string, sessionId?: string | null, alerts?: AgentAlert[]) => Promise<void>>();
 
@@ -143,6 +154,8 @@ export default function ChatApp(props: ChatProps) {
     try {
       const data = await api.session(opts, id);
       setActiveSession(id);
+      setContextTokens(data.tokens ?? 0);
+      setContextLimit(data.context_limit ?? 32000);
       setMessages(
         (data.messages || []).map((message) => ({
           key: uid(),
@@ -255,6 +268,30 @@ export default function ChatApp(props: ChatProps) {
               tool.status === "pending" ? { ...tool, status: "success" } : tool,
             ),
           }));
+        } else if (event.type === "context") {
+          setContextTokens(event.tokens ?? 0);
+          setContextLimit(event.limit ?? contextLimit);
+        } else if (event.type === "compaction") {
+          if (event.status === "start") {
+            setCompacting(true);
+          } else if (event.status === "done") {
+            setCompacting(false);
+            setContextTokens(event.after_tokens ?? contextTokens);
+            updateAssistant(aiKey, (m) => ({
+              ...m,
+              tools: [
+                ...(m.tools ?? []),
+                {
+                  id: uid(),
+                  name: `上下文压缩 ${event.before_tokens}→${event.after_tokens} tokens`,
+                  status: "success",
+                },
+              ],
+            }));
+          } else {
+            setCompacting(false);
+            setError(event.message ?? "上下文压缩失败");
+          }
         } else if (event.type === "report") {
           updateAssistant(aiKey, (m) => ({ ...m, content: event.markdown ?? m.content, streaming: false }));
         } else if (event.type === "error") {
@@ -320,6 +357,32 @@ export default function ChatApp(props: ChatProps) {
     );
     setInput((prev) => prev.replace(/\/[^\s/]*$/, "").trimEnd());
     setPicker(null);
+  }
+
+  async function compactNow() {
+    if (!activeSession || compacting) return;
+    setCompacting(true);
+    setNotice("");
+    try {
+      const result = await api.compactSession(opts, activeSession);
+      setContextTokens(result.after_tokens);
+      setNotice(
+        `上下文已压缩：${result.before_tokens} → ${result.after_tokens} tokens（${result.compacted} 条旧消息）`,
+      );
+      await selectSession(activeSession);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setCompacting(false);
+    }
+  }
+
+  function toggleFavorite(id: string) {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      localStorage.setItem("mi.favoriteSkills", JSON.stringify(next));
+      return next;
+    });
   }
 
   const bubbleItems = messages.map((message) => ({
@@ -429,6 +492,18 @@ export default function ChatApp(props: ChatProps) {
               )}
             </div>
             <div className="chat-actions">
+              <span className="ctx" title="上下文估算（历史 + 系统提示）">
+                {Math.round(contextTokens / 100) / 10}k / {Math.round(contextLimit / 1000)}k
+              </span>
+              <Button
+                size="small"
+                type="text"
+                onClick={() => void compactNow()}
+                disabled={compacting || !activeSession}
+                title="压缩上下文"
+              >
+                {compacting ? "压缩中…" : "压缩"}
+              </Button>
               {!isStandalone && (
                 <Button
                   size="small"
@@ -460,6 +535,7 @@ export default function ChatApp(props: ChatProps) {
           </header>
 
           {error && <div className="chat-error">{error}</div>}
+          {notice && <div className="chat-notice">{notice}</div>}
 
           <div className="chat-body">
             {messages.length === 0 ? (
@@ -536,17 +612,40 @@ export default function ChatApp(props: ChatProps) {
               ) : (
                 <div className="picker-list">
                   {skills.map((skill) => (
-                    <button
-                      key={skill.id}
-                      className="picker-item"
-                      onClick={() => pickSkill(skill)}
-                    >
-                      <span className="pi-title">/ {skill.name}</span>
-                      <span className="pi-meta">{skill.description.slice(0, 48)}</span>
-                    </button>
+                    <div key={skill.id} className="picker-item-row">
+                      <button className="picker-item" onClick={() => pickSkill(skill)}>
+                        <span className="pi-title">/ {skill.name}</span>
+                        <span className="pi-meta">{skill.description.slice(0, 48)}</span>
+                      </button>
+                      <button
+                        className="star"
+                        title={favorites.includes(skill.id) ? "取消收藏" : "收藏"}
+                        onClick={() => toggleFavorite(skill.id)}
+                      >
+                        {favorites.includes(skill.id) ? "★" : "☆"}
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {favorites.length > 0 && (
+            <div className="favs">
+              <span className="favs-label">常用</span>
+              {skills
+                .filter((skill) => favorites.includes(skill.id))
+                .map((skill) => (
+                  <button
+                    key={skill.id}
+                    className="chip skill fav"
+                    title={skill.description}
+                    onClick={() => pickSkill(skill)}
+                  >
+                    ★ / {skill.name}
+                  </button>
+                ))}
             </div>
           )}
 

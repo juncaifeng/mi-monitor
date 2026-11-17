@@ -56,6 +56,11 @@ class SessionStore:
                     ON messages(session_id, id);
                 """
             )
+            cols = [row[1] for row in conn.execute("PRAGMA table_info(messages)")]
+            if "compacted" not in cols:
+                conn.execute(
+                    "ALTER TABLE messages ADD COLUMN compacted INTEGER NOT NULL DEFAULT 0"
+                )
 
         self._run(work)
 
@@ -89,7 +94,7 @@ class SessionStore:
             if not row:
                 return None
             messages = conn.execute(
-                "SELECT role,content,meta,created_at FROM messages "
+                "SELECT role,content,meta,created_at,compacted FROM messages "
                 "WHERE session_id=? ORDER BY id",
                 (sid,),
             ).fetchall()
@@ -101,11 +106,40 @@ class SessionStore:
 
         return self._run(work)
 
-    def history(self, sid: str) -> list[dict[str, str]]:
+    def history(self, sid: str) -> list[dict]:
         data = self.get(sid)
         if not data:
             return []
-        return [{"role": m["role"], "content": m["content"]} for m in data["messages"]]
+        return [
+            {"role": m["role"], "content": m["content"],
+             "compacted": bool(m.get("compacted"))}
+            for m in data["messages"]
+        ]
+
+    def active_messages(self, sid: str) -> list[dict]:
+        return [m for m in self.history(sid) if not m["compacted"]]
+
+    def append_summary(self, sid: str, summary: str) -> None:
+        self.append(sid, "summary", summary, {"kind": "compaction"})
+
+    def mark_compacted(self, sid: str, keep_last: int = 6) -> int:
+        """Mark all but the last N user/assistant messages as compacted."""
+
+        def work(conn: sqlite3.Connection):
+            rows = conn.execute(
+                "SELECT id, role FROM messages WHERE session_id=? AND compacted=0 ORDER BY id",
+                (sid,),
+            ).fetchall()
+            user_assistant = [r for r in rows if r["role"] in ("user", "assistant")]
+            keep = user_assistant[-keep_last:] if keep_last > 0 else []
+            keep_ids = {r["id"] for r in keep}
+            targets = [r for r in rows if r["id"] not in keep_ids]
+            for row in targets:
+                conn.execute("UPDATE messages SET compacted=1 WHERE id=?", (row["id"],))
+            return len(targets)
+
+        with self._lock:
+            return self._run(work) or 0
 
     def rename(self, sid: str, title: str) -> dict[str, Any] | None:
         def work(conn: sqlite3.Connection):

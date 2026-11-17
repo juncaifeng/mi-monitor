@@ -101,6 +101,7 @@ export interface AppConfig {
   prom_top_query: string;
   agent_url: string;
   agent_token: string;
+  chat_hotkey: string;
   autostart: boolean;
   thresholds: ThresholdRule[];
   window_pos: [number, number] | null;

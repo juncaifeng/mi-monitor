@@ -46,6 +46,10 @@ def _read(rel: str) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
+def load_skill(skill: str) -> str:
+    return _read(f".claude/skills/{skill}/SKILL.md")
+
+
 def list_skills() -> list[dict]:
     out = []
     for skill in SKILLS:

@@ -64,6 +64,8 @@ pub struct AppConfig {
     /// Agent service used by the "deep analysis" drawer.
     pub agent_url: String,
     pub agent_token: String,
+    /// Global hotkey that summons the standalone chat window.
+    pub chat_hotkey: String,
     pub config_version: u32,
     pub autostart: bool,
     pub thresholds: Vec<ThresholdRule>,
@@ -92,6 +94,7 @@ impl Default for AppConfig {
                     .to_string(),
             agent_url: "http://127.0.0.1:8787".to_string(),
             agent_token: String::new(),
+            chat_hotkey: "Ctrl+Alt+M".to_string(),
             config_version: 1,
             autostart: false,
             thresholds: vec![

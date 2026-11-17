@@ -35,8 +35,10 @@ class StoreTests(unittest.TestCase):
         self.store.append(sid, "user", "q1")
         self.store.append(sid, "assistant", "a1")
         history = self.store.history(sid)
-        self.assertEqual(history, [{"role": "user", "content": "q1"},
-                                   {"role": "assistant", "content": "a1"}])
+        self.assertEqual(history, [
+            {"role": "user", "content": "q1", "compacted": False},
+            {"role": "assistant", "content": "a1", "compacted": False},
+        ])
 
 
 if __name__ == "__main__":

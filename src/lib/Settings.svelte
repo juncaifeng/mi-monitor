@@ -324,6 +324,13 @@
           <label for="agent-token">服务 Token（可留空）</label>
           <input id="agent-token" type="password" bind:value={config.agent_token} autocomplete="new-password" />
         </div>
+        <div class="field">
+          <label for="chat-hotkey">呼出对话窗口快捷键</label>
+          <input id="chat-hotkey" bind:value={config.chat_hotkey} placeholder="Ctrl+Alt+M" />
+        </div>
+        <div class="hint">
+          桌面端全局快捷键（应用在后台也生效），留空则禁用；修改后点「保存地址与 Token」生效。
+        </div>
         <div class="row">
           <button class="ghost" onclick={loadAgent} disabled={busy || agentBusy}>连接 / 刷新</button>
           <button class="ghost" onclick={save} disabled={busy}>保存地址与 Token</button>

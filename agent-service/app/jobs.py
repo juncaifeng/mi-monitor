@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
+from .compaction import compact_session, session_tokens, should_compact
 from .model_factory import build_model
 from .prompts import build_system_prompt
 from .settings import load as load_settings
@@ -97,9 +98,12 @@ def _history(messages: list[dict[str, str]]) -> list[Any]:
     for message in messages:
         role = message.get("role")
         content = message.get("content") or ""
-        if not content:
+        if not content or message.get("compacted"):
             continue
-        if role == "user":
+        if role == "summary":
+            out.append(ModelRequest(parts=[UserPromptPart(
+                content="[此前对话摘要]" + chr(10) + content)]))
+        elif role == "user":
             out.append(ModelRequest(parts=[UserPromptPart(content=content)]))
         elif role == "assistant":
             out.append(ModelResponse(parts=[TextPart(content=content)]))
@@ -185,13 +189,24 @@ async def run_chat_job(job: Job) -> None:
     try:
         settings = load_settings()
         model = build_model(settings, session_id)
-        agent = Agent(
-            model,
-            system_prompt=build_system_prompt(job.skills),
-            tools=TOOLS,
-            retries=2,
-        )
+        system_prompt = build_system_prompt(job.skills)
+
+        if should_compact(session_id, system_prompt):
+            await emit({"type": "compaction", "status": "start"})
+            try:
+                result = await compact_session(session_id)
+                await emit({"type": "compaction", "status": "done", **result})
+            except Exception as exc:
+                await emit({"type": "compaction", "status": "error",
+                            "message": f"{type(exc).__name__}: {exc}"})
+        await emit({
+            "type": "context",
+            "tokens": session_tokens(session_id, system_prompt),
+            "limit": settings.context_token_limit,
+        })
+
         history = _history(STORE.history(session_id))
+        agent = Agent(model, system_prompt=system_prompt, tools=TOOLS, retries=2)
         STORE.append(session_id, "user", job.message,
                      {"alert_ids": job.alert_ids, "skills": job.skills})
         STORE.touch_title(session_id, job.message)

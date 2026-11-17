@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from . import __version__
+from .compaction import compact_session, session_tokens
 from .jobs import JOBS, Job, create_chat_job, create_job
 from .prompts import list_skills
 from .providers import public_providers
@@ -43,6 +44,9 @@ class SettingsIn(BaseModel):
     api_key: str | None = None
     temperature: float = 0.2
     max_steps: int = 20
+    context_token_limit: int = 32000
+    compact_ratio: float = 0.7
+    keep_recent: int = 6
 
 
 class AnalyzeIn(BaseModel):
@@ -86,6 +90,9 @@ def put_settings(body: SettingsIn) -> dict[str, Any]:
         settings.api_key = body.api_key
     settings.temperature = body.temperature
     settings.max_steps = body.max_steps
+    settings.context_token_limit = body.context_token_limit
+    settings.compact_ratio = body.compact_ratio
+    settings.keep_recent = body.keep_recent
     save(settings)
     return public(settings)
 
@@ -116,6 +123,10 @@ def get_session(session_id: str) -> dict[str, Any]:
     data = STORE.get(session_id)
     if not data:
         raise HTTPException(status_code=404, detail="session not found")
+    settings = load()
+    data["tokens"] = session_tokens(session_id)
+    data["context_limit"] = settings.context_token_limit
+    data["compacted_count"] = sum(1 for m in data["messages"] if m.get("compacted"))
     return data
 
 
@@ -125,6 +136,13 @@ def rename_session(session_id: str, body: SessionIn) -> dict[str, Any]:
     if not data:
         raise HTTPException(status_code=404, detail="session not found")
     return data
+
+
+@app.post("/api/sessions/{session_id}/compact", dependencies=[Depends(require_auth)])
+async def compact(session_id: str) -> dict[str, Any]:
+    if not STORE.get(session_id):
+        raise HTTPException(status_code=404, detail="session not found")
+    return await compact_session(session_id)
 
 
 @app.delete("/api/sessions/{session_id}", dependencies=[Depends(require_auth)])

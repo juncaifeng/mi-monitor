@@ -11,6 +11,8 @@ use state::AppState;
 use tauri::menu::{Menu, MenuItem};
 #[cfg(not(target_os = "android"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+#[cfg(not(target_os = "android"))]
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WindowEvent};
 
 #[tauri::command]
@@ -37,6 +39,10 @@ fn save_config(
             let _ = app.autolaunch().enable();
         } else {
             let _ = app.autolaunch().disable();
+        }
+        let previous_hotkey = state.config.read().unwrap().chat_hotkey.clone();
+        if previous_hotkey != cfg.chat_hotkey {
+            register_hotkey(&app, &cfg.chat_hotkey);
         }
     }
     if cfg.window_pos.is_none() {
@@ -330,11 +336,30 @@ fn clamp_position(bar: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
 }
 
 #[cfg(not(target_os = "android"))]
+#[cfg(not(target_os = "android"))]
+fn register_hotkey(app: &AppHandle, hotkey: &str) {
+    let _ = app.global_shortcut().unregister_all();
+    let hotkey = hotkey.trim();
+    if hotkey.is_empty() {
+        return;
+    }
+    let _ = app.global_shortcut().on_shortcut(
+        hotkey,
+        |app, _shortcut, event| {
+            if event.state == ShortcutState::Pressed {
+                let _ = open_chat(app.clone());
+            }
+        },
+    );
+}
+
+#[cfg(not(target_os = "android"))]
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
+    let chat = MenuItem::with_id(app, "chat", "打开对话", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &chat, &settings, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("mi-monitor")
@@ -346,6 +371,9 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_window(app),
+            "chat" => {
+                let _ = open_chat(app.clone());
+            }
             "settings" => show_settings_window(app),
             "quit" => app.exit(0),
             _ => {}
@@ -369,10 +397,12 @@ pub fn run() {
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     #[cfg(not(target_os = "android"))]
     {
-        builder = builder.plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ));
+        builder = builder
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
     builder
         .invoke_handler(tauri::generate_handler![
@@ -391,6 +421,7 @@ pub fn run() {
         .setup(|app| {
             let cfg = config::load(app.handle());
             let window_pos = cfg.window_pos;
+            let chat_hotkey = cfg.chat_hotkey.clone();
             app.manage(AppState::new(cfg));
             #[cfg(not(target_os = "android"))]
             {
@@ -400,10 +431,13 @@ pub fn run() {
                         let _ = bar.set_position(PhysicalPosition::new(cx, cy));
                     }
                 }
+                register_hotkey(app.handle(), &chat_hotkey);
                 setup_tray(app)?;
             }
             #[cfg(target_os = "android")]
             let _ = window_pos;
+            #[cfg(target_os = "android")]
+            let _ = chat_hotkey;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 poller::run(handle).await;
