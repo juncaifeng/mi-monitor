@@ -28,6 +28,8 @@
   const totals = $derived(dashboard?.totals);
   let selected = $state<AlertItem | null>(null);
   let chatAlert = $state<AlertItem | null>(null);
+  let chatSkill = $state<string | null>(null);
+  let chatPrompt = $state<string | null>(null);
 </script>
 
 <div class="panel">
@@ -35,9 +37,13 @@
     <ChatIsland
       mode="panel"
       initialAlert={chatAlert}
+      initialSkill={chatSkill}
+      initialPrompt={chatPrompt}
       onclose={() => {
         view = "main";
         chatAlert = null;
+        chatSkill = null;
+        chatPrompt = null;
       }}
       onopenstandalone={() => invoke("open_chat")}
     />
@@ -51,7 +57,7 @@
       {#if view === "settings"}
         <button class="icon-btn" onclick={() => (view = "main")} title="返回">←</button>
       {:else}
-        <button class="icon-btn" onclick={() => { chatAlert = null; view = "chat"; }} title="对话">💬</button>
+        <button class="icon-btn" onclick={() => { chatAlert = null; chatSkill = null; chatPrompt = null; view = "chat"; }} title="对话">💬</button>
         <button class="icon-btn" onclick={() => (view = "settings")} title="设置">⚙</button>
         {#if showCollapse}
           <button class="icon-btn" onclick={oncollapse} title="收起为悬浮条">▾</button>
@@ -146,6 +152,16 @@
       onanalyze={(alert) => {
         selected = null;
         chatAlert = alert;
+        chatSkill = null;
+        chatPrompt = null;
+        view = "chat";
+      }}
+      onissue={(alert) => {
+        selected = null;
+        chatAlert = alert;
+        chatSkill = "alert-issue";
+        chatPrompt =
+          "请为这条告警生成 issue 总结文档（标题、影响、时间线、证据、根因、建议、验收标准）。";
         view = "chat";
       }}
     />

@@ -22,8 +22,10 @@ Agent 服务（FastAPI + Pydantic AI）
 - **独立对话窗口**：桌面端从面板或对话页点「在新窗口打开」，窗口内含会话管理侧栏
 - **会话管理**：新建 / 切换 / 重命名 / 删除；会话与消息持久化到 `agent-service/data/sessions.db`
 - **@ 引用告警**：输入 `@` 或点「@ 告警」→ 搜索并附加告警（最多 20 条，自动去重）
+- **关联告警可见**：发送时会把告警级别/名称/状态/时间/实例/ID 写入用户消息，对话历史中可见且可回溯
+- **一键生成 Issue**：告警详情点「生成 Issue」→ 自动带上告警并选择 `alert-issue` 技能
 - **/ 选择技能**：输入 `/` 或点「/ 技能」→ 选择 `alert-triage` / `alert-investigation` /
-  `root-cause-analysis` / `alert-postmortem`
+  `root-cause-analysis` / `alert-issue` / `alert-postmortem`
 - **流式与思考**：SSE 推送 `text` / `thinking` / `tool_call` / `tool_result` / `report`；
   推理模型（如 Kimi K3、GLM-5.3）的思考过程显示在可折叠的「思考过程」中
 

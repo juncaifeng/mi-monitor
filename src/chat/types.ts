@@ -44,6 +44,8 @@ export interface ChatProps {
   agentUrl: string;
   agentToken: string;
   initialAlert?: AgentAlert | null;
+  initialSkill?: string | null;
+  initialPrompt?: string | null;
   onClose?: () => void;
   onOpenStandalone?: () => void;
 }

@@ -26,6 +26,21 @@ import type {
 } from "./types";
 import { uid } from "./types";
 
+function formatAlertBlock(alerts: AgentAlert[]): string {
+  if (alerts.length === 0) return "";
+  const NL = String.fromCharCode(10);
+  const lines = alerts.map((alert) => {
+    const when = alert.ts ? new Date(alert.ts * 1000).toLocaleString() : "--";
+    const instance = alert.instance ? `，实例 ${alert.instance}` : "";
+    return (
+      `- [${alert.severity}] ${alert.title}（${alert.source.toUpperCase()}，${alert.status}，${when}${instance}）` +
+      NL +
+      `  ID: ${alert.id}`
+    );
+  });
+  return `【关联告警】` + NL + lines.join(NL);
+}
+
 function friendlyError(error: unknown): string {
   const text = String(error);
   if (/Failed to fetch|NetworkError|Load failed|ERR_CONNECTION/i.test(text)) {
@@ -131,13 +146,21 @@ export default function ChatApp(props: ChatProps) {
       }
       if (props.initialAlert) {
         setAttachedAlerts([props.initialAlert]);
+        const initialSkill = props.initialSkill
+          ? skillList.find((skill) => skill.id === props.initialSkill) ?? null
+          : null;
+        if (initialSkill) setSelectedSkills([initialSkill]);
+        const prompt =
+          props.initialPrompt ||
+          "请深度分析这条告警，给出结论、影响面、时间线、根因、证据链和建议。";
         window.setTimeout(() => {
           void sendRef.current?.(
-            "请深度分析这条告警，给出结论、影响面、时间线、根因、证据链和建议。",
+            prompt,
             sessionId,
             [props.initialAlert!],
+            initialSkill ? [initialSkill] : [],
           );
-        }, 250);
+        }, 300);
       }
     } catch (e) {
       setError(friendlyError(e));
@@ -218,6 +241,7 @@ export default function ChatApp(props: ChatProps) {
     text: string,
     sessionId: string | null = activeSession,
     alerts: AgentAlert[] = attachedAlerts,
+    skillsOverride?: AgentSkill[],
   ) {
     const message = text.trim();
     if (!message || loading) return;
@@ -231,9 +255,13 @@ export default function ChatApp(props: ChatProps) {
       }
       const userKey = uid();
       const aiKey = uid();
+      const alertBlock = formatAlertBlock(alerts);
+      const storedMessage = alertBlock ? `${alertBlock}
+
+${message}` : message;
       setMessages((prev) => [
         ...prev,
-        { key: userKey, role: "user", content: message },
+        { key: userKey, role: "user", content: storedMessage },
         { key: aiKey, role: "assistant", content: "", thinking: "", tools: [], streaming: true },
       ]);
       setInput("");
@@ -242,9 +270,9 @@ export default function ChatApp(props: ChatProps) {
 
       const res = await api.chat(opts, {
         session_id: sid,
-        message,
+        message: storedMessage,
         alert_ids: alerts.map((alert) => alert.id),
-        skills: selectedSkills.map((skill) => skill.id),
+        skills: (skillsOverride ?? selectedSkills).map((skill) => skill.id),
       });
       setActiveSession(res.session_id);
 
@@ -389,7 +417,11 @@ export default function ChatApp(props: ChatProps) {
     key: message.key,
     role: message.role === "user" ? "user" : "ai",
     content:
-      message.role === "assistant" ? <AssistantContent message={message} /> : message.content,
+      message.role === "assistant" ? (
+        <AssistantContent message={message} />
+      ) : (
+        <div className="user-text">{message.content}</div>
+      ),
     loading: message.role === "assistant" && !message.content && !message.error,
   }));
 

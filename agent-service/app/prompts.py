@@ -4,7 +4,13 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS = ["alert-triage", "alert-investigation", "root-cause-analysis", "alert-postmortem"]
+SKILLS = [
+    "alert-triage",
+    "alert-investigation",
+    "root-cause-analysis",
+    "alert-issue",
+    "alert-postmortem",
+]
 
 BASE = """你是 mi-monitor 的告警调查 Agent。你的任务是针对一条告警做可验证的深度分析，
 最终产出一份 markdown 分析报告。

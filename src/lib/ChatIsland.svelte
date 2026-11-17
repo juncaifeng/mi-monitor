@@ -8,11 +8,15 @@
   let {
     mode,
     initialAlert = null,
+    initialSkill = null,
+    initialPrompt = null,
     onclose,
     onopenstandalone,
   }: {
     mode: "panel" | "standalone";
     initialAlert?: AgentAlert | null;
+    initialSkill?: string | null;
+    initialPrompt?: string | null;
     onclose?: () => void;
     onopenstandalone?: () => void;
   } = $props();
@@ -31,6 +35,8 @@
         agentUrl,
         agentToken,
         initialAlert,
+        initialSkill,
+        initialPrompt,
         onClose: onclose,
         onOpenStandalone: onopenstandalone,
       });

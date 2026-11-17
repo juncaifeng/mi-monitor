@@ -403,3 +403,8 @@
 .star:hover {
   color: #f5a524;
 }
+
+.user-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}

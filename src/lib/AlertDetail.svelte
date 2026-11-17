@@ -6,10 +6,12 @@
     alert,
     onclose,
     onanalyze,
+    onissue,
   }: {
     alert: AlertItem;
     onclose: () => void;
     onanalyze: (alert: AlertItem) => void;
+    onissue: (alert: AlertItem) => void;
   } = $props();
 
   let copied = $state(false);
@@ -50,6 +52,9 @@
 
     <div class="actions">
       <button class="primary" onclick={() => onanalyze(alert)}>深度分析（对话）</button>
+      <button class="ghost" onclick={() => onissue(alert)}>生成 Issue</button>
+    </div>
+    <div class="actions secondary">
       <button class="ghost" onclick={copyId}>{copied ? "已复制" : "复制 ID"}</button>
     </div>
 
@@ -177,6 +182,10 @@
     padding: 8px 10px;
     font-weight: 600;
     font-size: 12px;
+  }
+
+  .actions.secondary {
+    margin-top: 6px;
   }
 
   .ghost {
