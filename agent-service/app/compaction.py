@@ -10,11 +10,7 @@ from .model_factory import build_model
 from .prompts import load_skill
 from .settings import load as load_settings
 from .store import STORE
-
-
-def estimate_tokens(text: str) -> int:
-    cjk = sum(1 for ch in text if "一" <= ch <= "鿿")
-    return int(cjk + (len(text) - cjk) / 4)
+from .tokens import estimate_tokens
 
 
 def session_tokens(sid: str, system_prompt: str = "") -> int:

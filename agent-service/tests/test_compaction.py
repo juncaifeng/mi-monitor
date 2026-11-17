@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.compaction import estimate_tokens
+from app.tokens import estimate_tokens
 from app.store import SessionStore
 
 
