@@ -27,9 +27,22 @@ Agent 服务（FastAPI + Pydantic AI）
 - **流式与思考**：SSE 推送 `text` / `thinking` / `tool_call` / `tool_result` / `report`；
   推理模型（如 Kimi K3、GLM-5.3）的思考过程显示在可折叠的「思考过程」中
 
+## 启动
+
+Agent 服务是独立进程，App 不会自动启动：
+
+```bash
+# Windows：双击 agent-service/start.bat
+# 或
+cd agent-service && python -m uvicorn app.main:app --host 0.0.0.0 --port 8787
+```
+
+未启动时，对话页会提示“无法连接 Agent 服务”。
+
 ## 多供应商
 
-`GET /api/providers` 返回内置 schema：
+供应商 schema 在 `agent-service/providers.yaml`（可直接编辑，重启生效）。
+`GET /api/providers` 返回 schema：
 
 | id | 类型 | 默认 base_url |
 |---|---|---|

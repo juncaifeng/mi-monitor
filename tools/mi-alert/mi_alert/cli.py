@@ -98,16 +98,22 @@ def search_alerts(cfg: Config, client: Client, args: argparse.Namespace) -> list
     alerts: list[Alert] = []
 
     if "arms" in sources:
-        for page in range(1, args.pages + 1):
-            data = client.arms_alert_events(
-                region, to_cst_str(start), to_cst_str(end), page=page,
-                size=100, name=args.name,
-            )
-            events = (data.get("PageBean") or {}).get("Events") or []
-            alerts += [parse_arms_event(e) for e in events]
-            total = (data.get("PageBean") or {}).get("Total") or 0
-            if len(events) < 100 or len(alerts) >= total:
-                break
+        # ARMS only serves the last ~6 days and rejects the exact 7-day
+        # boundary; clamp the start and use 3-day chunks.
+        chunk = timedelta(days=3)
+        cursor = max(start, end - timedelta(days=6))
+        while cursor < end:
+            chunk_end = min(cursor + chunk, end)
+            for page in range(1, args.pages + 1):
+                data = client.arms_alert_events(
+                    region, to_cst_str(cursor), to_cst_str(chunk_end), page=page,
+                    size=100, name=args.name,
+                )
+                events = (data.get("PageBean") or {}).get("Events") or []
+                alerts += [parse_arms_event(e) for e in events]
+                if len(events) < 100:
+                    break
+            cursor = chunk_end
 
     if "cms" in sources:
         # CMS allows at most 15 days per query.

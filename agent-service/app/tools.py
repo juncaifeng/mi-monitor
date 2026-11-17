@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import json
 import re
 import sys
@@ -31,6 +32,22 @@ def _dump(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def _safe(fn):
+    """Return tool errors as JSON so the agent can continue instead of aborting."""
+
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await fn(*args, **kwargs)
+        except Exception as exc:
+            return json.dumps(
+                {"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False
+            )
+
+    return wrapper
+
+
+@_safe
 async def search_alerts(
     source: str = "all",
     start: str = "-24h",
@@ -55,6 +72,7 @@ async def search_alerts(
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def alert_detail(alert_id: str) -> str:
     """Fetch one alert by id, including its raw API payload."""
 
@@ -65,6 +83,7 @@ async def alert_detail(alert_id: str) -> str:
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def alert_rule(
     source: str,
     name: str | None = None,
@@ -89,6 +108,7 @@ async def alert_rule(
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def alert_history(alert_id: str, days: int = 7, limit: int = 300) -> str:
     """Occurrences, status/severity distribution and MTTR for the same alert rule."""
 
@@ -103,6 +123,7 @@ async def alert_history(alert_id: str, days: int = 7, limit: int = 300) -> str:
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def related_alerts(alert_id: str, minutes: int = 30, limit: int = 20) -> str:
     """Other alerts near this one (same instance/name/time window), scored."""
 
@@ -114,6 +135,7 @@ async def related_alerts(alert_id: str, minutes: int = 30, limit: int = 20) -> s
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def metrics_around(
     alert_id: str | None = None,
     start: str | None = None,
@@ -137,6 +159,7 @@ async def metrics_around(
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def traces_around(
     alert_id: str | None = None,
     start: str | None = None,
@@ -163,6 +186,7 @@ async def traces_around(
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def logs_around(
     alert_id: str | None = None,
     project: str | None = None,
@@ -190,6 +214,7 @@ async def logs_around(
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def memory_search(query: str, limit: int = 10) -> str:
     """Search past investigation findings in the markdown memory store."""
 
@@ -199,6 +224,7 @@ async def memory_search(query: str, limit: int = 10) -> str:
     return _dump(await asyncio.to_thread(run))
 
 
+@_safe
 async def memory_add(
     title: str,
     service: str | None = None,

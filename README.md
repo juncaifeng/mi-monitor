@@ -58,6 +58,24 @@ KPI 中的 P1/P2/P3+ 均为**去重后的当前活跃告警数**（按告警规�
   SLS 为应用运行期间滚动 24h 内出现过的触发告警名称数
 - SLS「规则报错」= 最近 15 分钟内 `alert.status = error` 的告警规则数
 
+## AI 对话分析（Agent 服务）
+
+桌面/手机面板点击告警 → 深度分析 → 进入对话页（或独立对话窗口），Agent 自动调用
+`tools/mi-alert` 追踪规则、历史、关联告警、指标、链路和日志，流式输出思考过程和分析报告。
+
+Agent 是独立进程，需先启动：
+
+```bash
+# Windows：双击 agent-service/start.bat
+# 或
+cd agent-service && python -m uvicorn app.main:app --host 0.0.0.0 --port 8787
+```
+
+- 供应商 schema：`agent-service/providers.yaml`（OpenCode Go / DeepSeek / 通义 / OpenAI /
+  Kimi / GLM / 豆包 / OpenRouter / Ollama / Anthropic / 自定义）
+- 服务端配置：`agent-service/config.json`（provider/model/api_key，已 gitignore）
+- 手机端：设置里填 Agent 服务地址（局域网/公网）+ Token
+
 ## Android（APK + 桌面小组件）
 
 Android 端与桌面端共用 Tauri 工程和前端，小组件用原生 Kotlin 实现：

@@ -7,9 +7,31 @@ Users can always pick "custom" and enter their own base_url/model.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from typing import Any
 
-PROVIDERS: list[dict[str, Any]] = [
+YAML_PATH = Path(__file__).resolve().parents[1] / "providers.yaml"
+
+
+def _load_yaml() -> list[dict[str, Any]] | None:
+    if not YAML_PATH.exists():
+        return None
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        return None
+    try:
+        data = yaml.safe_load(YAML_PATH.read_text(encoding="utf-8")) or {}
+        providers = data.get("providers")
+        if isinstance(providers, list) and providers:
+            return providers
+    except Exception:
+        return None
+    return None
+
+
+BUILTIN: list[dict[str, Any]] = [
     {
         "id": "deepseek",
         "name": "DeepSeek",
@@ -122,6 +144,7 @@ PROVIDERS: list[dict[str, Any]] = [
     },
 ]
 
+PROVIDERS: list[dict[str, Any]] = _load_yaml() or BUILTIN
 _BY_ID = {p["id"]: p for p in PROVIDERS}
 
 

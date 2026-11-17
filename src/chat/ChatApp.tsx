@@ -26,6 +26,14 @@ import type {
 } from "./types";
 import { uid } from "./types";
 
+function friendlyError(error: unknown): string {
+  const text = String(error);
+  if (/Failed to fetch|NetworkError|Load failed|ERR_CONNECTION/i.test(text)) {
+    return "无法连接 Agent 服务。请先在电脑上启动 agent-service（运行 start.bat），并确认设置里的服务地址正确。";
+  }
+  return text;
+}
+
 function AssistantContent({ message }: { message: ChatMessage }) {
   const tools = (message.tools ?? []).map((tool) => ({
     key: tool.id,
@@ -121,7 +129,7 @@ export default function ChatApp(props: ChatProps) {
         }, 250);
       }
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     }
   }
 
@@ -146,7 +154,7 @@ export default function ChatApp(props: ChatProps) {
       else await refreshSessions();
       setError("");
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     }
   }
 
@@ -161,7 +169,7 @@ export default function ChatApp(props: ChatProps) {
       setSelectedSkills([]);
       setError("");
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     }
   }
 
@@ -174,7 +182,7 @@ export default function ChatApp(props: ChatProps) {
         else await newSession();
       }
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     }
   }
 
@@ -183,7 +191,7 @@ export default function ChatApp(props: ChatProps) {
       await api.renameSession(opts, id, title);
       await refreshSessions();
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     }
   }
 
@@ -257,7 +265,7 @@ export default function ChatApp(props: ChatProps) {
       });
       await refreshSessions();
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     } finally {
       setLoading(false);
       setAttachedAlerts([]);
@@ -286,7 +294,7 @@ export default function ChatApp(props: ChatProps) {
     try {
       setAlertOptions(await api.searchAlerts(opts, query));
     } catch (e) {
-      setError(String(e));
+      setError(friendlyError(e));
     }
   }
 

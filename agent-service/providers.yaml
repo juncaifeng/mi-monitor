@@ -1,0 +1,115 @@
+# mi-monitor Agent 供应商 schema
+#
+# 在这里增删供应商或模型，保存后重启 Agent 服务即可生效。
+# type: openai_compatible（/chat/completions）或 anthropic（Messages API）
+# default_headers 中的 {session} 会被替换为会话 ID（OpenCode Go 需要）。
+providers:
+  - id: deepseek
+    name: DeepSeek
+    type: openai_compatible
+    base_url: https://api.deepseek.com/v1
+    api_key_env: DEEPSEEK_API_KEY
+    docs: https://platform.deepseek.com
+    models: [deepseek-chat, deepseek-reasoner]
+
+  - id: qwen
+    name: 通义千问（DashScope 兼容模式）
+    type: openai_compatible
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    api_key_env: DASHSCOPE_API_KEY
+    docs: https://help.aliyun.com/zh/model-studio
+    models: [qwen-max, qwen-plus, qwen-turbo, qwen3-max]
+
+  - id: openai
+    name: OpenAI
+    type: openai_compatible
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    docs: https://platform.openai.com/docs
+    models: [gpt-4.1, gpt-4.1-mini, gpt-4o, o3-mini]
+
+  - id: kimi
+    name: Moonshot Kimi
+    type: openai_compatible
+    base_url: https://api.moonshot.cn/v1
+    api_key_env: MOONSHOT_API_KEY
+    docs: https://platform.moonshot.cn
+    models: [kimi-latest, moonshot-v1-8k, moonshot-v1-32k, moonshot-v1-128k]
+
+  - id: zhipu
+    name: 智谱 GLM
+    type: openai_compatible
+    base_url: https://open.bigmodel.cn/api/paas/v4
+    api_key_env: ZHIPU_API_KEY
+    docs: https://open.bigmodel.cn/dev/api
+    models: [glm-4-plus, glm-4-air, glm-4-flash]
+
+  - id: doubao
+    name: 火山方舟（豆包）
+    type: openai_compatible
+    base_url: https://ark.cn-beijing.volces.com/api/v3
+    api_key_env: ARK_API_KEY
+    docs: https://www.volcengine.com/docs/82379
+    models_hint: 填写方舟推理接入点 ID（ep-...）
+    models: []
+
+  - id: openrouter
+    name: OpenRouter
+    type: openai_compatible
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    docs: https://openrouter.ai/docs
+    models:
+      - anthropic/claude-sonnet-4.5
+      - openai/gpt-4.1
+      - deepseek/deepseek-chat
+
+  - id: ollama
+    name: Ollama（本地）
+    type: openai_compatible
+    base_url: http://127.0.0.1:11434/v1
+    default_api_key: ollama
+    docs: https://ollama.com
+    models: [qwen2.5:14b, llama3.1:8b]
+
+  - id: anthropic
+    name: Anthropic Claude
+    type: anthropic
+    base_url: https://api.anthropic.com
+    api_key_env: ANTHROPIC_API_KEY
+    docs: https://docs.anthropic.com
+    models: [claude-sonnet-5, claude-opus-5, claude-haiku-4-5]
+
+  - id: opencode_go
+    name: OpenCode Go
+    type: openai_compatible
+    base_url: https://opencode.ai/inference/go/openai/v1
+    api_key_env: OPENCODE_API_KEY
+    docs: https://opencode.ai/v2/docs/console/go/
+    default_headers:
+      x-opencode-session: "{session}"
+      User-Agent: mi-monitor-agent/0.1
+    models:
+      - kimi-k3
+      - kimi-k3.1-pro
+      - glm-5.3
+      - glm-5.3-flash
+      - qwen3.8-max
+      - qwen3.8-flash
+      - qwen3.7-plus
+      - deepseek-v4-pro
+      - deepseek-v4.1-flash
+      - minimax-m3
+      - minimax-m3.1-flash
+      - gpt-6-luna
+      - gpt-5.6-luna
+      - claude-haiku-5.5
+      - gemini-4-argon
+      - grok-4.7
+
+  - id: custom
+    name: 自定义 OpenAI 兼容
+    type: openai_compatible
+    base_url: ""
+    custom: true
+    models: []

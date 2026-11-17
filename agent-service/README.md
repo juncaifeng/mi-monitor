@@ -4,12 +4,19 @@
 
 ## 启动
 
+**Windows（推荐）**：双击 `agent-service/start.bat`（会自动安装依赖并启动）。
+
+**手动**：
+
 ```bash
 cd agent-service
 pip install -r requirements.txt
 cp config.example.json config.json   # 填 provider/model/api_key
 uvicorn app.main:app --host 0.0.0.0 --port 8787
 ```
+
+> Agent 是独立进程，App 不会自动启动它。未启动时，对话页会提示
+> “无法连接 Agent 服务”。
 
 也可以只用环境变量：
 
@@ -22,7 +29,9 @@ MI_AGENT_PROVIDER=deepseek MI_AGENT_MODEL=deepseek-chat MI_AGENT_API_KEY=sk-... 
 
 ## 供应商
 
-`GET /api/providers` 返回内置 schema（OpenAI 兼容 / Anthropic）：
+供应商 schema 在 `agent-service/providers.yaml`（可直接编辑，重启生效）：
+
+`GET /api/providers` 返回 schema（OpenAI 兼容 / Anthropic）：
 
 DeepSeek、通义千问（DashScope 兼容）、OpenAI、Kimi、智谱 GLM、火山方舟、OpenRouter、Ollama、Anthropic、**OpenCode Go**，以及自定义 OpenAI 兼容。
 
