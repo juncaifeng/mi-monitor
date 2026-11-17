@@ -21,3 +21,7 @@ src-tauri/gen/
 
 # agent service secrets
 agent-service/config.json
+
+# python
+__pycache__/
+*.pyc
