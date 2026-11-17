@@ -57,6 +57,16 @@ export const api = {
       o,
       `/api/alerts/search?q=${encodeURIComponent(q)}&limit=20`,
     ).then((r) => r.alerts),
+  observability: (
+    o: ApiOptions,
+    kind: "logs" | "metrics" | "traces",
+    params: Record<string, string | number>,
+  ) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).map(([key, value]) => [key, String(value)]),
+    );
+    return request<any>(o, `/api/observability/${kind}?${qs}`);
+  },
   chat: (
     o: ApiOptions,
     body: { session_id?: string; message: string; alert_ids: string[]; skills: string[] },

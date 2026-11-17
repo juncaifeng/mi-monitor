@@ -12,9 +12,11 @@ import {
 import { Button, Input, Select, theme as antdTheme } from "antd";
 import {
   CloseOutlined,
+  CopyOutlined,
   ExportOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
+import { Inspector } from "./Inspector";
 import { Markdown } from "./Markdown";
 import { api, streamJob, type ApiOptions } from "./api";
 import type {
@@ -49,7 +51,13 @@ function friendlyError(error: unknown): string {
   return text;
 }
 
-function AssistantContent({ message }: { message: ChatMessage }) {
+function AssistantContent({
+  message,
+  onCopy,
+}: {
+  message: ChatMessage;
+  onCopy: (text: string) => void;
+}) {
   const tools = (message.tools ?? []).map((tool) => ({
     key: tool.id,
     title: tool.name,
@@ -79,6 +87,18 @@ function AssistantContent({ message }: { message: ChatMessage }) {
       ) : message.content ? (
         <Markdown text={message.content} />
       ) : null}
+      {message.content ? (
+        <div className="msg-actions">
+          <Button
+            size="small"
+            type="text"
+            icon={<CopyOutlined />}
+            onClick={() => onCopy(message.content)}
+          >
+            复制
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -101,9 +121,7 @@ export default function ChatApp(props: ChatProps) {
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const [attachedAlerts, setAttachedAlerts] = useState<AgentAlert[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<AgentSkill[]>([]);
-  const [picker, setPicker] = useState<"alert" | "skill" | null>(null);
-  const [alertOptions, setAlertOptions] = useState<AgentAlert[]>([]);
-  const [alertQuery, setAlertQuery] = useState("");
+  const [picker, setPicker] = useState<"skill" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [contextTokens, setContextTokens] = useState(0);
@@ -343,11 +361,6 @@ ${message}` : message;
 
   function onInputChange(value: string) {
     setInput(value);
-    if (/@[^@\s]*$/.test(value)) {
-      setPicker("alert");
-      setAlertQuery(value.match(/@([^@\s]*)$/)?.[1] ?? "");
-      return;
-    }
     if (/\/[^\s/]*$/.test(value)) {
       setPicker("skill");
       return;
@@ -355,28 +368,8 @@ ${message}` : message;
     if (picker) setPicker(null);
   }
 
-  async function loadAlerts(query: string) {
-    try {
-      setAlertOptions(await api.searchAlerts(opts, query));
-    } catch (e) {
-      setError(friendlyError(e));
-    }
-  }
-
-  function openPicker(kind: "alert" | "skill") {
-    setPicker(kind);
-    if (kind === "alert") {
-      setAlertQuery("");
-      void loadAlerts("");
-    }
-  }
-
-  function pickAlert(alert: AgentAlert) {
-    setAttachedAlerts((prev) =>
-      prev.some((item) => item.id === alert.id) ? prev : [...prev, alert],
-    );
-    setInput((prev) => prev.replace(/@[^@\s]*$/, "").trimEnd());
-    setPicker(null);
+  function openPicker() {
+    setPicker("skill");
   }
 
   function pickSkill(skill: AgentSkill) {
@@ -385,6 +378,34 @@ ${message}` : message;
     );
     setInput((prev) => prev.replace(/\/[^\s/]*$/, "").trimEnd());
     setPicker(null);
+  }
+
+  function toggleAlert(alert: AgentAlert) {
+    setAttachedAlerts((prev) =>
+      prev.some((item) => item.id === alert.id)
+        ? prev.filter((item) => item.id !== alert.id)
+        : [...prev, alert],
+    );
+  }
+
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice("已复制");
+    } catch {
+      setNotice("复制失败");
+    }
+  }
+
+  function copyConversation() {
+    const NL = String.fromCharCode(10);
+    const text = messages
+      .map(
+        (message) =>
+          "## " + (message.role === "user" ? "我" : "AI") + NL + NL + message.content,
+      )
+      .join(NL + NL + "---" + NL + NL);
+    void copyText(text);
   }
 
   async function compactNow() {
@@ -418,9 +439,18 @@ ${message}` : message;
     role: message.role === "user" ? "user" : "ai",
     content:
       message.role === "assistant" ? (
-        <AssistantContent message={message} />
+        <AssistantContent message={message} onCopy={(text) => void copyText(text)} />
       ) : (
-        <div className="user-text">{message.content}</div>
+        <div className="user-text">
+          {message.content}
+          <button
+            className="msg-copy"
+            title="复制"
+            onClick={() => void copyText(message.content)}
+          >
+            <CopyOutlined />
+          </button>
+        </div>
       ),
     loading: message.role === "assistant" && !message.content && !message.error,
   }));
@@ -536,6 +566,13 @@ ${message}` : message;
               >
                 {compacting ? "压缩中…" : "压缩"}
               </Button>
+              <Button
+                size="small"
+                type="text"
+                icon={<CopyOutlined />}
+                onClick={copyConversation}
+                title="复制整个对话"
+              />
               {!isStandalone && (
                 <Button
                   size="small"
@@ -574,7 +611,11 @@ ${message}` : message;
               <div className="empty">
                 <Welcome
                   title="告警调查助手"
-                  description="用 @ 引用告警，用 / 选择技能，然后提问。"
+                  description={
+                    isStandalone
+                      ? "在右侧选择告警，用 / 选择技能，然后提问。"
+                      : "从告警详情进入，或用 / 选择技能提问。"
+                  }
                 />
                 <Prompts
                   title="可以这样问"
@@ -610,56 +651,26 @@ ${message}` : message;
           {picker && (
             <div className="picker">
               <div className="picker-head">
-                <span>{picker === "alert" ? "选择告警" : "选择技能"}</span>
+                <span>选择技能</span>
                 <button onClick={() => setPicker(null)}>✕</button>
               </div>
-              {picker === "alert" ? (
-                <>
-                  <Input
-                    size="small"
-                    value={alertQuery}
-                    placeholder="搜索告警，回车搜索"
-                    onChange={(event) => setAlertQuery(event.target.value)}
-                    onPressEnter={() => void loadAlerts(alertQuery)}
-                  />
-                  <div className="picker-list">
-                    {alertOptions.map((alert) => (
-                      <button
-                        key={alert.id}
-                        className="picker-item"
-                        onClick={() => pickAlert(alert)}
-                      >
-                        <span className={`sev ${alert.severity.toLowerCase()}`}>
-                          {alert.severity}
-                        </span>
-                        <span className="pi-title">{alert.title}</span>
-                        <span className="pi-meta">{alert.status}</span>
-                      </button>
-                    ))}
-                    {alertOptions.length === 0 && (
-                      <div className="picker-empty">输入关键词后回车搜索</div>
-                    )}
+              <div className="picker-list">
+                {skills.map((skill) => (
+                  <div key={skill.id} className="picker-item-row">
+                    <button className="picker-item" onClick={() => pickSkill(skill)}>
+                      <span className="pi-title">/ {skill.name}</span>
+                      <span className="pi-meta">{skill.description.slice(0, 48)}</span>
+                    </button>
+                    <button
+                      className="star"
+                      title={favorites.includes(skill.id) ? "取消收藏" : "收藏"}
+                      onClick={() => toggleFavorite(skill.id)}
+                    >
+                      {favorites.includes(skill.id) ? "★" : "☆"}
+                    </button>
                   </div>
-                </>
-              ) : (
-                <div className="picker-list">
-                  {skills.map((skill) => (
-                    <div key={skill.id} className="picker-item-row">
-                      <button className="picker-item" onClick={() => pickSkill(skill)}>
-                        <span className="pi-title">/ {skill.name}</span>
-                        <span className="pi-meta">{skill.description.slice(0, 48)}</span>
-                      </button>
-                      <button
-                        className="star"
-                        title={favorites.includes(skill.id) ? "取消收藏" : "收藏"}
-                        onClick={() => toggleFavorite(skill.id)}
-                      >
-                        {favorites.includes(skill.id) ? "★" : "☆"}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+                ))}
+              </div>
             </div>
           )}
 
@@ -689,14 +700,11 @@ ${message}` : message;
               onChange={onInputChange}
               onSubmit={(value) => void send(value)}
               loading={loading}
-              placeholder="输入消息：@ 选择告警，/ 选择技能"
+              placeholder="输入消息，/ 选择技能"
               autoSize={{ minRows: 1, maxRows: 4 }}
               prefix={
                 <div className="sender-tools">
-                  <Button size="small" type="text" onClick={() => openPicker("alert")}>
-                    @ 告警
-                  </Button>
-                  <Button size="small" type="text" onClick={() => openPicker("skill")}>
+                  <Button size="small" type="text" onClick={openPicker}>
                     / 技能
                   </Button>
                 </div>
@@ -704,6 +712,14 @@ ${message}` : message;
             />
           </div>
         </main>
+        {isStandalone && (
+          <Inspector
+            opts={opts}
+            attached={attachedAlerts}
+            onToggle={toggleAlert}
+            onNotice={setNotice}
+          />
+        )}
       </div>
     </XProvider>
   );

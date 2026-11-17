@@ -17,7 +17,12 @@ from .prompts import list_skills
 from .providers import public_providers, resolve_context_window
 from .settings import Settings, load, public, save
 from .store import STORE
-from .tools import search_alerts_raw
+from .tools import (
+    logs_around,
+    metrics_around,
+    search_alerts_raw,
+    traces_around,
+)
 
 app = FastAPI(title="mi-monitor agent", version=__version__)
 app.add_middleware(
@@ -108,6 +113,54 @@ def skills() -> dict[str, Any]:
 async def alert_search(q: str = "", limit: int = 20) -> dict[str, Any]:
     alerts = await asyncio.to_thread(search_alerts_raw, q, min(max(limit, 1), 50))
     return {"alerts": alerts}
+
+
+@app.get("/api/observability/logs", dependencies=[Depends(require_auth)])
+async def observability_logs(alert_id: str, start: str = "-30m",
+                             end: str = "now", limit: int = 50,
+                             project: str = "", logstore: str = "",
+                             query: str = "") -> Any:
+    raw = await logs_around(
+        alert_id=alert_id,
+        project=project or None,
+        logstore=logstore or None,
+        query=query or None,
+        start=start,
+        end=end,
+        limit=min(max(limit, 1), 100),
+    )
+    data = json.loads(raw)
+    if isinstance(data, dict) and data.get("error"):
+        data.setdefault(
+            "hint",
+            "该告警没有关联的日志库：请填写 SLS project / logstore / query",
+        )
+    return data
+
+
+@app.get("/api/observability/metrics", dependencies=[Depends(require_auth)])
+async def observability_metrics(alert_id: str, minutes: int = 30,
+                                prom_query: str = "") -> Any:
+    raw = await metrics_around(
+        alert_id=alert_id,
+        minutes=min(max(minutes, 1), 1440),
+        prom_query=prom_query or None,
+    )
+    return json.loads(raw)
+
+
+@app.get("/api/observability/traces", dependencies=[Depends(require_auth)])
+async def observability_traces(alert_id: str, minutes: int = 30,
+                               service: str = "", limit: int = 20) -> Any:
+    window = min(max(minutes, 1), 1440)
+    raw = await traces_around(
+        alert_id=alert_id,
+        start=f"-{window}m",
+        end="now",
+        service=service or None,
+        limit=min(max(limit, 1), 50),
+    )
+    return json.loads(raw)
 
 
 @app.get("/api/sessions", dependencies=[Depends(require_auth)])

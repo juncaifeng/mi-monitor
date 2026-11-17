@@ -447,8 +447,13 @@ def logs_around(cfg: Config, client: Client, args: argparse.Namespace) -> dict[s
         if detail.get("source") == "sls":
             project = project or raw.get("project")
             region = raw.get("region") or region
-            logstore = logstore or raw.get("store") or SLS_ALERT_LOGSTORE
+            logstore = logstore or raw.get("store")
             query = query or "*"
+            if not project or not logstore:
+                raise ValueError(
+                    "该 SLS 告警没有关联的业务日志库（store 为空），"
+                    "请手动指定 project/logstore/query"
+                )
 
     if not project or not logstore or not query:
         raise ValueError("需要 --project/--logstore/--query，或对 SLS 告警使用 --id")
