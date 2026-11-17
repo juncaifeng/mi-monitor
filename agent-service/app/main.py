@@ -14,7 +14,7 @@ from . import __version__
 from .compaction import compact_session, session_tokens
 from .jobs import JOBS, Job, create_chat_job, create_job
 from .prompts import list_skills
-from .providers import public_providers
+from .providers import public_providers, resolve_context_window
 from .settings import Settings, load, public, save
 from .store import STORE
 from .tools import search_alerts_raw
@@ -45,6 +45,7 @@ class SettingsIn(BaseModel):
     temperature: float = 0.2
     max_steps: int = 20
     context_token_limit: int = 32000
+    context_window_override: int = 0
     compact_ratio: float = 0.7
     keep_recent: int = 6
 
@@ -91,6 +92,7 @@ def put_settings(body: SettingsIn) -> dict[str, Any]:
     settings.temperature = body.temperature
     settings.max_steps = body.max_steps
     settings.context_token_limit = body.context_token_limit
+    settings.context_window_override = body.context_window_override
     settings.compact_ratio = body.compact_ratio
     settings.keep_recent = body.keep_recent
     save(settings)
@@ -125,7 +127,7 @@ def get_session(session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="session not found")
     settings = load()
     data["tokens"] = session_tokens(session_id)
-    data["context_limit"] = settings.context_token_limit
+    data["context_limit"] = resolve_context_window(settings)
     data["compacted_count"] = sum(1 for m in data["messages"] if m.get("compacted"))
     return data
 

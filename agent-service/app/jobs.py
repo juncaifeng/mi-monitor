@@ -22,6 +22,7 @@ from pydantic_ai.messages import (
 
 from .compaction import compact_session, session_tokens, should_compact
 from .model_factory import build_model
+from .providers import resolve_context_window
 from .prompts import build_system_prompt
 from .settings import load as load_settings
 from .store import STORE
@@ -202,7 +203,7 @@ async def run_chat_job(job: Job) -> None:
         await emit({
             "type": "context",
             "tokens": session_tokens(session_id, system_prompt),
-            "limit": settings.context_token_limit,
+            "limit": resolve_context_window(settings),
         })
 
         history = _history(STORE.history(session_id))

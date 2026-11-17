@@ -61,12 +61,19 @@ export interface ThresholdRule {
   notify: boolean;
 }
 
+export interface AgentModel {
+  id: string;
+  context_window: number;
+  max_output?: number;
+}
+
 export interface AgentProvider {
   id: string;
   name: string;
   type: string;
   base_url: string;
-  models: string[];
+  models: AgentModel[];
+  default_context_window?: number;
   models_hint?: string;
   docs?: string;
   custom?: boolean;
@@ -80,6 +87,8 @@ export interface AgentSettings {
   api_key_set: boolean;
   temperature: number;
   max_steps: number;
+  context_window_override: number;
+  context_window: number;
   service_token: string;
 }
 

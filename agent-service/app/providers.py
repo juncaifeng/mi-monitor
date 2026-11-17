@@ -148,6 +148,24 @@ PROVIDERS: list[dict[str, Any]] = _load_yaml() or BUILTIN
 _BY_ID = {p["id"]: p for p in PROVIDERS}
 
 
+DEFAULT_CONTEXT_WINDOW = 32000
+
+
+def normalize_models(models: Any) -> list[dict[str, Any]]:
+    """Accept both ["model"] and [{id, context_window, max_output}]."""
+    out: list[dict[str, Any]] = []
+    for model in models or []:
+        if isinstance(model, str):
+            out.append({"id": model, "context_window": 0, "max_output": 0})
+        elif isinstance(model, dict) and model.get("id"):
+            out.append({
+                "id": str(model["id"]),
+                "context_window": int(model.get("context_window") or 0),
+                "max_output": int(model.get("max_output") or 0),
+            })
+    return out
+
+
 def get_provider(provider_id: str) -> dict[str, Any]:
     provider = _BY_ID.get(provider_id)
     if not provider:
@@ -156,4 +174,32 @@ def get_provider(provider_id: str) -> dict[str, Any]:
 
 
 def public_providers() -> list[dict[str, Any]]:
-    return PROVIDERS
+    out = []
+    for provider in PROVIDERS:
+        item = dict(provider)
+        item["models"] = normalize_models(provider.get("models"))
+        out.append(item)
+    return out
+
+
+def resolve_context_window(settings: Any) -> int:
+    """Resolve the context window from the selected model schema.
+
+    Priority: explicit override > model.context_window > provider.default_context_window
+    > legacy context_token_limit > DEFAULT_CONTEXT_WINDOW.
+    """
+    override = int(getattr(settings, "context_window_override", 0) or 0)
+    if override > 0:
+        return override
+    try:
+        provider = get_provider(settings.provider)
+    except ValueError:
+        provider = {}
+    for model in normalize_models(provider.get("models")):
+        if model["id"] == settings.model and model["context_window"] > 0:
+            return model["context_window"]
+    provider_default = int(provider.get("default_context_window", 0) or 0)
+    if provider_default > 0:
+        return provider_default
+    legacy = int(getattr(settings, "context_token_limit", 0) or 0)
+    return legacy if legacy > 0 else DEFAULT_CONTEXT_WINDOW

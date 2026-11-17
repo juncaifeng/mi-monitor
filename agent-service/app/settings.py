@@ -18,6 +18,7 @@ class Settings:
     temperature: float = 0.2
     max_steps: int = 20
     context_token_limit: int = 32000
+    context_window_override: int = 0
     compact_ratio: float = 0.7
     keep_recent: int = 6
     service_token: str = ""
@@ -68,7 +69,10 @@ def save(settings: Settings) -> None:
 
 
 def public(settings: Settings) -> dict:
+    from .providers import resolve_context_window
+
     data = asdict(settings)
     data["api_key"] = ""
     data["api_key_set"] = bool(settings.api_key)
+    data["context_window"] = resolve_context_window(settings)
     return data

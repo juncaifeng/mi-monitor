@@ -22,6 +22,31 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             providers.get_provider("nope")
 
+    def test_context_window_resolution(self):
+        from app.settings import Settings
+
+        self.assertEqual(
+            providers.resolve_context_window(
+                Settings(provider="deepseek", model="deepseek-chat")),
+            131072,
+        )
+        self.assertEqual(
+            providers.resolve_context_window(
+                Settings(provider="deepseek", model="deepseek-chat",
+                         context_window_override=64000)),
+            64000,
+        )
+        self.assertEqual(
+            providers.resolve_context_window(
+                Settings(provider="doubao", model="ep-unknown")),
+            32768,
+        )
+        self.assertEqual(
+            providers.resolve_context_window(
+                Settings(provider="custom", model="my-model")),
+            32000,
+        )
+
 
 class SettingsTests(unittest.TestCase):
     def setUp(self):

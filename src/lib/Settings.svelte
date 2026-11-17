@@ -120,6 +120,7 @@
         base_url: agentCfg.base_url,
         temperature: agentCfg.temperature,
         max_steps: agentCfg.max_steps,
+        context_window_override: agentCfg.context_window_override,
       };
       if (agentKey) body.api_key = agentKey;
       const res = await fetch(`${agentBase()}/api/settings`, {
@@ -138,13 +139,26 @@
     }
   }
 
+  const selectedProvider = $derived(
+    agentProviders.find((p) => p.id === agentCfg?.provider),
+  );
+  const selectedModel = $derived(
+    selectedProvider?.models.find((m) => m.id === agentCfg?.model),
+  );
+
+  function fmtWindow(tokens: number | undefined): string {
+    if (!tokens || tokens <= 0) return "未标注";
+    return `${Math.round(tokens / 1024)}k`;
+  }
+
   function onProviderChange() {
     if (!agentCfg) return;
     const provider = agentProviders.find((p) => p.id === agentCfg!.provider);
     if (provider) {
       agentCfg.base_url = provider.base_url;
-      if (provider.models.length && !provider.models.includes(agentCfg.model)) {
-        agentCfg.model = provider.models[0];
+      const ids = provider.models.map((m) => m.id);
+      if (ids.length && !ids.includes(agentCfg.model)) {
+        agentCfg.model = ids[0];
       }
     }
   }
@@ -346,7 +360,33 @@
           </div>
           <div class="field">
             <label for="agent-model">模型</label>
-            <input id="agent-model" bind:value={agentCfg.model} placeholder="deepseek-chat" />
+            <input
+              id="agent-model"
+              bind:value={agentCfg.model}
+              list="agent-model-list"
+              placeholder="deepseek-chat"
+            />
+            <datalist id="agent-model-list">
+              {#each selectedProvider?.models ?? [] as model}
+                <option value={model.id}>
+                  {model.context_window ? fmtWindow(model.context_window) : ""}
+                </option>
+              {/each}
+            </datalist>
+          </div>
+          <div class="hint">
+            模型上下文：{fmtWindow(selectedModel?.context_window)}（未标注时用供应商默认
+            {fmtWindow(selectedProvider?.default_context_window)}，当前生效
+            {fmtWindow(agentCfg.context_window)}）
+          </div>
+          <div class="field">
+            <label for="agent-ctx-override">上下文窗口覆盖（0 = 按模型）</label>
+            <input
+              id="agent-ctx-override"
+              type="number"
+              min="0"
+              bind:value={agentCfg.context_window_override}
+            />
           </div>
           <div class="field">
             <label for="agent-base">Base URL（留空用供应商默认）</label>

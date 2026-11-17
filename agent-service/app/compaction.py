@@ -8,6 +8,7 @@ from pydantic_ai.messages import TextPart
 
 from .model_factory import build_model
 from .prompts import load_skill
+from .providers import resolve_context_window
 from .settings import load as load_settings
 from .store import STORE
 from .tokens import estimate_tokens
@@ -22,7 +23,7 @@ def session_tokens(sid: str, system_prompt: str = "") -> int:
 
 def should_compact(sid: str, system_prompt: str = "") -> bool:
     settings = load_settings()
-    limit = max(1000, settings.context_token_limit)
+    limit = max(1000, resolve_context_window(settings))
     ratio = min(max(settings.compact_ratio, 0.1), 0.95)
     messages = [m for m in STORE.active_messages(sid) if m["role"] in ("user", "assistant")]
     if len(messages) <= settings.keep_recent + 1:

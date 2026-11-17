@@ -45,8 +45,11 @@ cd agent-service && python -m uvicorn app.main:app --host 0.0.0.0 --port 8787
 
 会话变长时自动压缩历史，避免超出模型上下文：
 
-- **触发条件**：`历史 + 系统提示` 估算 token ≥ `context_token_limit × compact_ratio`
-  （默认 32000 × 0.7），且至少保留 `keep_recent`（默认 6）条最近消息
+- **上下文窗口**：来自 `providers.yaml` 中当前模型的 `context_window`（如 GLM-5.3 131k、
+  GPT-4.1 1M）；优先级：设置里的 `context_window_override` > 模型 `context_window` >
+  供应商 `default_context_window` > 旧配置 `context_token_limit` > 32000
+- **触发条件**：`历史 + 系统提示` 估算 token ≥ `模型上下文窗口 × compact_ratio`
+  （默认 0.7），且至少保留 `keep_recent`（默认 6）条最近消息
 - **压缩方式**：调用 `.claude/skills/conversation-compaction/SKILL.md` 作为总结提示词，
   保留告警 ID、结论、证据、未决问题；旧消息标记为 compacted，只保留摘要 + 最近消息
 - **手动触发**：对话页顶部「压缩」按钮 → `POST /api/sessions/{id}/compact`
