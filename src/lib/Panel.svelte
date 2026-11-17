@@ -7,7 +7,9 @@
     .then((v) => (version = v))
     .catch(() => {});
   import AlertList from "./AlertList.svelte";
+  import AlertDetail from "./AlertDetail.svelte";
   import Settings from "./Settings.svelte";
+  import type { AlertItem } from "./types";
 
   let {
     dashboard,
@@ -22,6 +24,7 @@
   } = $props();
 
   const totals = $derived(dashboard?.totals);
+  let selected = $state<AlertItem | null>(null);
 </script>
 
 <div class="panel">
@@ -102,7 +105,10 @@
       {/each}
     </section>
 
-    <AlertList alerts={dashboard?.alerts ?? []} />
+    <AlertList
+      alerts={dashboard?.alerts ?? []}
+      onselect={(alert) => (selected = alert)}
+    />
 
     <footer>
       {#if dashboard?.error}
@@ -118,10 +124,14 @@
       </span>
     </footer>
   {/if}
+  {#if selected}
+    <AlertDetail alert={selected} onclose={() => (selected = null)} />
+  {/if}
 </div>
 
 <style>
   .panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;

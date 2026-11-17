@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- The agent service may run on a LAN HTTP address (user-configurable). -->
+    <base-config cleartextTrafficPermitted="true" />
     <!-- The ARMS Prometheus query endpoint is HTTP-only on port 9090. -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">aliyuncs.com</domain>

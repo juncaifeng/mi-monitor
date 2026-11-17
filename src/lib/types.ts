@@ -61,6 +61,28 @@ export interface ThresholdRule {
   notify: boolean;
 }
 
+export interface AgentProvider {
+  id: string;
+  name: string;
+  type: string;
+  base_url: string;
+  models: string[];
+  models_hint?: string;
+  docs?: string;
+  custom?: boolean;
+}
+
+export interface AgentSettings {
+  provider: string;
+  model: string;
+  base_url: string;
+  api_key: string;
+  api_key_set: boolean;
+  temperature: number;
+  max_steps: number;
+  service_token: string;
+}
+
 export interface AppConfig {
   ak: string;
   sk: string;
@@ -77,6 +99,8 @@ export interface AppConfig {
   prom_product: string;
   prom_query: string;
   prom_top_query: string;
+  agent_url: string;
+  agent_token: string;
   autostart: boolean;
   thresholds: ThresholdRule[];
   window_pos: [number, number] | null;

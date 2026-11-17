@@ -40,8 +40,9 @@ mi-alert config show --pretty
 | 路径 | 作用 |
 |---|---|
 | `tools/mi-alert/` | CLI 工具（只读），输出 JSON |
+| `agent-service/` | 深度分析 Agent 服务（FastAPI + Pydantic AI，多供应商） |
 | `.claude/skills/` | 分析套路：分诊 / 调查 / 根因 / 复盘 |
-| `docs/alert-analysis/` | 数据模型、数据源差异、工具参考、记忆规范 |
+| `docs/alert-analysis/` | 数据模型、数据源差异、工具参考、记忆规范、Agent 服务 |
 | `memory/` | 历史结论与长期知识（markdown + git） |
 
 ## Agent 使用方式

@@ -61,6 +61,9 @@ pub struct AppConfig {
     pub prom_product: String,
     pub prom_query: String,
     pub prom_top_query: String,
+    /// Agent service used by the "deep analysis" drawer.
+    pub agent_url: String,
+    pub agent_token: String,
     pub config_version: u32,
     pub autostart: bool,
     pub thresholds: Vec<ThresholdRule>,
@@ -87,6 +90,8 @@ impl Default for AppConfig {
             prom_top_query:
                 "topk(10, sum by (queueName, vHost) (rabbitmq_queue_messages_ready) > 0)"
                     .to_string(),
+            agent_url: "http://127.0.0.1:8787".to_string(),
+            agent_token: String::new(),
             config_version: 1,
             autostart: false,
             thresholds: vec![

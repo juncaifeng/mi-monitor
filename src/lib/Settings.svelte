@@ -2,7 +2,12 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { METRIC_LABELS, REGIONS } from "./types";
-  import type { AppConfig, ThresholdRule } from "./types";
+  import type {
+    AgentProvider,
+    AgentSettings,
+    AppConfig,
+    ThresholdRule,
+  } from "./types";
 
   let config = $state<AppConfig | null>(null);
   let message = $state("");
@@ -14,6 +19,12 @@
   let selectedFileName = $state("");
   let fileInput = $state<HTMLInputElement>();
 
+  let agentProviders = $state<AgentProvider[]>([]);
+  let agentCfg = $state<AgentSettings | null>(null);
+  let agentKey = $state("");
+  let agentMsg = $state("");
+  let agentBusy = $state(false);
+
   let newMetric = $state("active_p1");
   let newValue = $state(1);
   let newCooldown = $state(30);
@@ -21,6 +32,7 @@
   onMount(async () => {
     try {
       config = await invoke<AppConfig>("get_config");
+      if (config?.agent_url) loadAgent();
     } catch (e) {
       message = `读取配置失败：${e}`;
     }
@@ -58,6 +70,82 @@
       message = "测试通知已发送";
     } catch (e) {
       message = `通知失败：${e}`;
+    }
+  }
+
+  function agentBase(): string {
+    return (config?.agent_url || "").replace(/\/+$/, "");
+  }
+
+  function agentHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (config?.agent_token) headers.Authorization = `Bearer ${config.agent_token}`;
+    return headers;
+  }
+
+  async function loadAgent() {
+    if (!config?.agent_url) {
+      agentMsg = "请先填写 Agent 服务地址";
+      return;
+    }
+    agentBusy = true;
+    agentMsg = "";
+    try {
+      const [providersRes, settingsRes] = await Promise.all([
+        fetch(`${agentBase()}/api/providers`, { headers: agentHeaders() }),
+        fetch(`${agentBase()}/api/settings`, { headers: agentHeaders() }),
+      ]);
+      if (!providersRes.ok) throw new Error(`providers ${providersRes.status}`);
+      if (!settingsRes.ok) throw new Error(`settings ${settingsRes.status}`);
+      const providers = await providersRes.json();
+      agentProviders = providers.providers ?? [];
+      agentCfg = await settingsRes.json();
+      agentKey = "";
+      agentMsg = "已连接 Agent 服务";
+    } catch (e) {
+      agentMsg = `连接失败：${e}`;
+    } finally {
+      agentBusy = false;
+    }
+  }
+
+  async function saveAgent() {
+    if (!agentCfg) return;
+    agentBusy = true;
+    agentMsg = "";
+    try {
+      const body: Record<string, unknown> = {
+        provider: agentCfg.provider,
+        model: agentCfg.model,
+        base_url: agentCfg.base_url,
+        temperature: agentCfg.temperature,
+        max_steps: agentCfg.max_steps,
+      };
+      if (agentKey) body.api_key = agentKey;
+      const res = await fetch(`${agentBase()}/api/settings`, {
+        method: "PUT",
+        headers: agentHeaders(),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+      agentCfg = await res.json();
+      agentKey = "";
+      agentMsg = "供应商配置已保存";
+    } catch (e) {
+      agentMsg = `保存失败：${e}`;
+    } finally {
+      agentBusy = false;
+    }
+  }
+
+  function onProviderChange() {
+    if (!agentCfg) return;
+    const provider = agentProviders.find((p) => p.id === agentCfg!.provider);
+    if (provider) {
+      agentCfg.base_url = provider.base_url;
+      if (provider.models.length && !provider.models.includes(agentCfg.model)) {
+        agentCfg.model = provider.models[0];
+      }
     }
   }
 
@@ -221,6 +309,61 @@
           <label for="prom-top">Top 队列 PromQL（可留空）</label>
           <input id="prom-top" bind:value={config.prom_top_query} />
         </div>
+      </section>
+
+      <section>
+        <h3>AI 深度分析（Agent 服务）</h3>
+        <div class="hint">
+          桌面端默认 http://127.0.0.1:8787；手机填局域网/公网地址。模型与 API Key 保存在 Agent 服务端。
+        </div>
+        <div class="field">
+          <label for="agent-url">Agent 服务地址</label>
+          <input id="agent-url" bind:value={config.agent_url} placeholder="http://127.0.0.1:8787" />
+        </div>
+        <div class="field">
+          <label for="agent-token">服务 Token（可留空）</label>
+          <input id="agent-token" type="password" bind:value={config.agent_token} autocomplete="new-password" />
+        </div>
+        <div class="row">
+          <button class="ghost" onclick={loadAgent} disabled={busy || agentBusy}>连接 / 刷新</button>
+          <button class="ghost" onclick={save} disabled={busy}>保存地址与 Token</button>
+        </div>
+        {#if agentCfg}
+          <div class="field">
+            <label for="agent-provider">供应商</label>
+            <select id="agent-provider" bind:value={agentCfg.provider} onchange={onProviderChange}>
+              {#each agentProviders as provider}
+                <option value={provider.id}>{provider.name}</option>
+              {/each}
+            </select>
+          </div>
+          <div class="field">
+            <label for="agent-model">模型</label>
+            <input id="agent-model" bind:value={agentCfg.model} placeholder="deepseek-chat" />
+          </div>
+          <div class="field">
+            <label for="agent-base">Base URL（留空用供应商默认）</label>
+            <input id="agent-base" bind:value={agentCfg.base_url} />
+          </div>
+          <div class="field">
+            <label for="agent-key">
+              API Key {agentCfg.api_key_set ? "（已设置，留空不修改）" : ""}
+            </label>
+            <input id="agent-key" type="password" bind:value={agentKey} autocomplete="new-password" />
+          </div>
+          <div class="row">
+            <button class="primary" onclick={saveAgent} disabled={agentBusy}>保存到服务</button>
+            <button class="ghost" onclick={loadAgent} disabled={agentBusy}>重新读取</button>
+          </div>
+          {#if agentProviders.find((p) => p.id === agentCfg.provider)?.models_hint}
+            <div class="hint">
+              {agentProviders.find((p) => p.id === agentCfg.provider)?.models_hint}
+            </div>
+          {/if}
+        {/if}
+        {#if agentMsg}
+          <div class="hint">{agentMsg}</div>
+        {/if}
       </section>
 
       <section>

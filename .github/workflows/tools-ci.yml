@@ -5,6 +5,7 @@ on:
     branches: [dev]
     paths:
       - "tools/mi-alert/**"
+      - "agent-service/**"
       - ".claude/skills/**"
       - "docs/alert-analysis/**"
       - "memory/**"
@@ -26,7 +27,15 @@ jobs:
       - name: Syntax check
         run: python -m compileall -q tools/mi-alert/mi_alert
 
-      - name: Unit tests
+      - name: Unit tests (mi-alert)
         env:
           PYTHONPATH: tools/mi-alert
         run: python -m unittest discover -s tools/mi-alert/tests -v
+
+      - name: Agent service syntax
+        run: python -m compileall -q agent-service/app
+
+      - name: Agent service unit tests
+        env:
+          PYTHONPATH: agent-service:tools/mi-alert
+        run: python -m unittest discover -s agent-service/tests -v

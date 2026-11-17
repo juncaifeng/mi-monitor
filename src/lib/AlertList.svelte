@@ -2,7 +2,10 @@
   import { fmtTs, severityClass, sourceLabel } from "./types";
   import type { AlertItem } from "./types";
 
-  let { alerts }: { alerts: AlertItem[] } = $props();
+  let {
+    alerts,
+    onselect,
+  }: { alerts: AlertItem[]; onselect?: (alert: AlertItem) => void } = $props();
 
   function statusLabel(status: string): string {
     switch (status) {
@@ -28,7 +31,19 @@
   {:else}
     <ul class="list">
       {#each alerts as alert (alert.id)}
-        <li class="item" class:resolved={alert.status === "resolved"}>
+        <li
+          class="item"
+          class:resolved={alert.status === "resolved"}
+          role="button"
+          tabindex="0"
+          onclick={() => onselect?.(alert)}
+          onkeydown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onselect?.(alert);
+            }
+          }}
+        >
           <span class="chip {severityClass(alert.severity)}">
             {alert.severity === "info" ? "INFO" : alert.severity}
           </span>
@@ -81,6 +96,12 @@
     gap: 7px;
     padding: 6px 6px;
     border-radius: 7px;
+    cursor: pointer;
+  }
+
+  .item:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
   }
 
   .item:hover {

@@ -1,0 +1,9 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "base_url": "",
+  "api_key": "sk-...",
+  "temperature": 0.2,
+  "max_steps": 20,
+  "service_token": ""
+}
