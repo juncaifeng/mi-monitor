@@ -16,6 +16,17 @@ Agent 服务（FastAPI + Pydantic AI）
   └── 产出：markdown 报告 + 自动写入 memory/incidents
 ```
 
+## 对话与会话管理
+
+- **面板内对话页**：面板右上角 💬 进入；告警详情点「深度分析（对话）」自动带上告警
+- **独立对话窗口**：桌面端从面板或对话页点「在新窗口打开」，窗口内含会话管理侧栏
+- **会话管理**：新建 / 切换 / 重命名 / 删除；会话与消息持久化到 `agent-service/data/sessions.db`
+- **@ 引用告警**：输入 `@` 或点「@ 告警」→ 搜索并附加告警（最多 20 条，自动去重）
+- **/ 选择技能**：输入 `/` 或点「/ 技能」→ 选择 `alert-triage` / `alert-investigation` /
+  `root-cause-analysis` / `alert-postmortem`
+- **流式与思考**：SSE 推送 `text` / `thinking` / `tool_call` / `tool_result` / `report`；
+  推理模型（如 Kimi K3、GLM-5.3）的思考过程显示在可折叠的「思考过程」中
+
 ## 多供应商
 
 `GET /api/providers` 返回内置 schema：
@@ -31,10 +42,15 @@ Agent 服务（FastAPI + Pydantic AI）
 | openrouter | OpenAI 兼容 | https://openrouter.ai/api/v1 |
 | ollama | OpenAI 兼容 | http://127.0.0.1:11434/v1 |
 | anthropic | Anthropic | https://api.anthropic.com |
+| opencode_go | OpenAI 兼容 | https://opencode.ai/inference/go/openai/v1 |
 | custom | OpenAI 兼容 | 自定义 |
 
 模型名可自由填写（`models` 只是建议列表）。配置保存在服务端 `config.json`（不入库），
 也可以通过 `PUT /api/settings` 修改。
+
+**OpenCode Go**：Go 订阅要求每个请求带稳定的 `x-opencode-session` 头，服务端会按会话 ID
+自动注入；同时发送 `User-Agent: mi-monitor-agent/0.1`。模型如 `kimi-k3`、`glm-5.3`、
+`qwen3.8-max`、`deepseek-v4-pro`、`minimax-m3`、`gpt-6-luna`、`claude-haiku-5.5`。
 
 ## API
 
@@ -43,9 +59,14 @@ Agent 服务（FastAPI + Pydantic AI）
 | GET | `/api/health` | 健康检查（UI 的“连接/刷新”按钮） |
 | GET | `/api/providers` | 供应商 schema |
 | GET/PUT | `/api/settings` | provider/model/base_url/api_key/temperature/max_steps |
-| POST | `/api/analyze` | `{alert_id, focus?}` → `{job_id}` |
+| POST | `/api/analyze` | `{alert_id, focus?}` → `{job_id}`（一次性深度分析） |
+| GET | `/api/skills` | 技能列表（id/name/description） |
+| GET | `/api/alerts/search?q=` | @ 告警选择器的搜索（24h，去重） |
+| GET/POST | `/api/sessions` | 会话列表 / 新建 |
+| GET/PATCH/DELETE | `/api/sessions/{id}` | 会话详情 / 重命名 / 删除 |
+| POST | `/api/chat` | `{session_id?, message, alert_ids[], skills[]}` → `{job_id, session_id}` |
 | GET | `/api/jobs/{id}` | 状态/报告/落库路径 |
-| GET | `/api/jobs/{id}/events` | SSE：status / tool_call / tool_result / text / report / saved / warn / error / end |
+| GET | `/api/jobs/{id}/events` | SSE：status / thinking / tool_call / tool_result / text / report / saved / warn / error / end |
 
 鉴权：服务端设置 `service_token` 后，所有 `/api/*` 需要 `Authorization: Bearer <token>`。
 

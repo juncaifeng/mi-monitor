@@ -4,7 +4,8 @@
   "description": "default capability for main window",
   "windows": [
     "main",
-    "panel"
+    "panel",
+    "chat"
   ],
   "permissions": [
     "core:default",

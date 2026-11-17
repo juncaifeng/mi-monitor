@@ -25,3 +25,4 @@ agent-service/config.json
 # python
 __pycache__/
 *.pyc
+agent-service/data/

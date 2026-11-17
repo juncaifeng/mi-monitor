@@ -20,7 +20,8 @@ metrics_around, traces_around, logs_around, memory_search, memory_add。
 3. 用 alert_rule 理解阈值与规则；用 metrics_around / traces_around / logs_around 收集证据。
 4. 假设驱动：先列候选原因，再用至少两个独立数据源验证。
 5. 用 memory_search 查历史结论，避免重复调查。
-6. 输出报告，然后结束。不要调用 memory_add（服务端会保存报告）。
+6. 一次性深度分析由服务端保存报告；在对话中，如果用户明确要求“记住/沉淀结论”，
+   可以调用 memory_add，否则不要无故写入。
 
 ## 输出格式（markdown）
 # 告警分析：<告警名>
@@ -45,10 +46,28 @@ def _read(rel: str) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
-def build_system_prompt() -> str:
-    parts = [BASE]
+def list_skills() -> list[dict]:
+    out = []
     for skill in SKILLS:
+        text = _read(f".claude/skills/{skill}/SKILL.md")
+        name, description = skill, ""
+        if text.startswith("---"):
+            end = text.find(chr(10) + "---", 3)
+            for line in text[3:end].splitlines():
+                if line.startswith("name:"):
+                    name = line.split(":", 1)[1].strip()
+                elif line.startswith("description:"):
+                    description = line.split(":", 1)[1].strip()
+        out.append({"id": skill, "name": name, "description": description})
+    return out
+
+
+def build_system_prompt(skills: list[str] | None = None) -> str:
+    selected = [s for s in (skills or SKILLS) if s in SKILLS]
+    parts = [BASE]
+    for skill in selected:
         parts.append(_read(f".claude/skills/{skill}/SKILL.md"))
     parts.append(_read("docs/alert-analysis/data-model.md"))
     parts.append(_read("docs/alert-analysis/sources.md"))
-    return "\n\n---\n\n".join(p for p in parts if p.strip())
+    sep = chr(10) + chr(10) + "---" + chr(10) + chr(10)
+    return sep.join(p for p in parts if p.strip())

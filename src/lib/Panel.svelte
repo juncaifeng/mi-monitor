@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getVersion } from "@tauri-apps/api/app";
+  import { invoke } from "@tauri-apps/api/core";
   import { fmtQty, type Dashboard } from "./types";
 
   let version = $state("");
@@ -8,6 +9,7 @@
     .catch(() => {});
   import AlertList from "./AlertList.svelte";
   import AlertDetail from "./AlertDetail.svelte";
+  import ChatIsland from "./ChatIsland.svelte";
   import Settings from "./Settings.svelte";
   import type { AlertItem } from "./types";
 
@@ -18,16 +20,28 @@
     showCollapse = true,
   }: {
     dashboard: Dashboard | null;
-    view: "main" | "settings";
+    view: "main" | "settings" | "chat";
     oncollapse: () => void;
     showCollapse?: boolean;
   } = $props();
 
   const totals = $derived(dashboard?.totals);
   let selected = $state<AlertItem | null>(null);
+  let chatAlert = $state<AlertItem | null>(null);
 </script>
 
 <div class="panel">
+  {#if view === "chat"}
+    <ChatIsland
+      mode="panel"
+      initialAlert={chatAlert}
+      onclose={() => {
+        view = "main";
+        chatAlert = null;
+      }}
+      onopenstandalone={() => invoke("open_chat")}
+    />
+  {:else}
   <header>
     <div class="brand">
       <span class="logo">▲</span>
@@ -37,6 +51,7 @@
       {#if view === "settings"}
         <button class="icon-btn" onclick={() => (view = "main")} title="返回">←</button>
       {:else}
+        <button class="icon-btn" onclick={() => { chatAlert = null; view = "chat"; }} title="对话">💬</button>
         <button class="icon-btn" onclick={() => (view = "settings")} title="设置">⚙</button>
         {#if showCollapse}
           <button class="icon-btn" onclick={oncollapse} title="收起为悬浮条">▾</button>
@@ -125,7 +140,16 @@
     </footer>
   {/if}
   {#if selected}
-    <AlertDetail alert={selected} onclose={() => (selected = null)} />
+    <AlertDetail
+      alert={selected}
+      onclose={() => (selected = null)}
+      onanalyze={(alert) => {
+        selected = null;
+        chatAlert = alert;
+        view = "chat";
+      }}
+    />
+  {/if}
   {/if}
 </div>
 

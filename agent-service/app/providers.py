@@ -93,6 +93,26 @@ PROVIDERS: list[dict[str, Any]] = [
         "docs": "https://docs.anthropic.com",
     },
     {
+        "id": "opencode_go",
+        "name": "OpenCode Go",
+        "type": "openai_compatible",
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
+        "models": [
+            "kimi-k3", "kimi-k3.1-pro", "glm-5.3", "glm-5.3-flash",
+            "qwen3.8-max", "qwen3.8-flash", "qwen3.7-plus",
+            "deepseek-v4-pro", "deepseek-v4.1-flash",
+            "minimax-m3", "minimax-m3.1-flash",
+            "gpt-6-luna", "gpt-5.6-luna", "claude-haiku-5.5",
+            "gemini-4-argon", "grok-4.7",
+        ],
+        "api_key_env": "OPENCODE_API_KEY",
+        "default_headers": {
+            "x-opencode-session": "{session}",
+            "User-Agent": "mi-monitor-agent/0.1",
+        },
+        "docs": "https://opencode.ai/v2/docs/console/go/",
+    },
+    {
         "id": "custom",
         "name": "自定义 OpenAI 兼容",
         "type": "openai_compatible",

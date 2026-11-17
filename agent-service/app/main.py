@@ -11,9 +11,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from . import __version__
-from .jobs import JOBS, Job, create_job
+from .jobs import JOBS, Job, create_chat_job, create_job
+from .prompts import list_skills
 from .providers import public_providers
 from .settings import Settings, load, public, save
+from .store import STORE
+from .tools import search_alerts_raw
 
 app = FastAPI(title="mi-monitor agent", version=__version__)
 app.add_middleware(
@@ -47,6 +50,17 @@ class AnalyzeIn(BaseModel):
     focus: str | None = None
 
 
+class SessionIn(BaseModel):
+    title: str | None = None
+
+
+class ChatIn(BaseModel):
+    session_id: str | None = None
+    message: str
+    alert_ids: list[str] = []
+    skills: list[str] = []
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"ok": True, "service": "mi-monitor-agent", "version": __version__}
@@ -76,6 +90,63 @@ def put_settings(body: SettingsIn) -> dict[str, Any]:
     return public(settings)
 
 
+@app.get("/api/skills", dependencies=[Depends(require_auth)])
+def skills() -> dict[str, Any]:
+    return {"skills": list_skills()}
+
+
+@app.get("/api/alerts/search", dependencies=[Depends(require_auth)])
+async def alert_search(q: str = "", limit: int = 20) -> dict[str, Any]:
+    alerts = await asyncio.to_thread(search_alerts_raw, q, min(max(limit, 1), 50))
+    return {"alerts": alerts}
+
+
+@app.get("/api/sessions", dependencies=[Depends(require_auth)])
+def sessions() -> dict[str, Any]:
+    return {"sessions": STORE.list()}
+
+
+@app.post("/api/sessions", dependencies=[Depends(require_auth)])
+def create_session(body: SessionIn | None = None) -> dict[str, Any]:
+    return STORE.create(body.title if body else None)
+
+
+@app.get("/api/sessions/{session_id}", dependencies=[Depends(require_auth)])
+def get_session(session_id: str) -> dict[str, Any]:
+    data = STORE.get(session_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="session not found")
+    return data
+
+
+@app.patch("/api/sessions/{session_id}", dependencies=[Depends(require_auth)])
+def rename_session(session_id: str, body: SessionIn) -> dict[str, Any]:
+    data = STORE.rename(session_id, body.title or "新会话")
+    if not data:
+        raise HTTPException(status_code=404, detail="session not found")
+    return data
+
+
+@app.delete("/api/sessions/{session_id}", dependencies=[Depends(require_auth)])
+def delete_session(session_id: str) -> dict[str, Any]:
+    STORE.delete(session_id)
+    return {"ok": True}
+
+
+@app.post("/api/chat", dependencies=[Depends(require_auth)])
+async def chat(body: ChatIn) -> dict[str, Any]:
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="message is required")
+    session_id = body.session_id
+    if not session_id:
+        session_id = STORE.create()["id"]
+    elif not STORE.get(session_id):
+        raise HTTPException(status_code=404, detail="session not found")
+    job: Job = create_chat_job(session_id, body.message.strip(),
+                               body.alert_ids, body.skills)
+    return {"job_id": job.id, "session_id": session_id}
+
+
 @app.post("/api/analyze", dependencies=[Depends(require_auth)])
 async def analyze(body: AnalyzeIn) -> dict[str, Any]:
     if not body.alert_id.strip():
@@ -91,6 +162,8 @@ def get_job(job_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="job not found")
     return {
         "id": job.id,
+        "kind": job.kind,
+        "session_id": job.session_id,
         "status": job.status,
         "report": job.report,
         "error": job.error,

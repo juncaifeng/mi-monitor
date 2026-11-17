@@ -12,7 +12,7 @@ from .providers import get_provider
 from .settings import Settings
 
 
-def build_model(settings: Settings):
+def build_model(settings: Settings, session_id: str = ""):
     # Smoke-test mode: no LLM call, useful for CI / local wiring checks.
     mode = os.environ.get("MI_AGENT_TEST_MODEL")
     if mode:
@@ -73,6 +73,20 @@ def build_model(settings: Settings):
         raise ValueError("请配置 base_url")
     if not api_key and provider["id"] not in ("ollama", "custom"):
         raise ValueError(f"{provider['name']} 需要 API Key")
+    headers = {
+        key: value.replace("{session}", session_id or "mi-monitor")
+        for key, value in (provider.get("default_headers") or {}).items()
+    }
+    if headers:
+        from openai import AsyncOpenAI
+
+        client = AsyncOpenAI(
+            base_url=base_url,
+            api_key=api_key or "not-needed",
+            default_headers=headers,
+        )
+        return OpenAIChatModel(model_name, provider=OpenAIProvider(openai_client=client))
+
     return OpenAIChatModel(
         model_name,
         provider=OpenAIProvider(base_url=base_url, api_key=api_key or "not-needed"),

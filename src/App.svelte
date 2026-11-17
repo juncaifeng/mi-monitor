@@ -9,13 +9,16 @@
   } from "@tauri-apps/plugin-notification";
   import MiniBar from "./lib/MiniBar.svelte";
   import Panel from "./lib/Panel.svelte";
+  import ChatIsland from "./lib/ChatIsland.svelte";
   import type { Dashboard } from "./lib/types";
 
   const isAndroid = /Android/i.test(navigator.userAgent);
-  const isPanel = getCurrentWindow().label === "panel" || isAndroid;
+  const windowLabel = getCurrentWindow().label;
+  const isChatWindow = windowLabel === "chat";
+  const isPanel = windowLabel === "panel" || isAndroid;
 
   let dashboard = $state<Dashboard | null>(null);
-  let view = $state<"main" | "settings">("main");
+  let view = $state<"main" | "settings" | "chat">("main");
 
   onMount(() => {
     if (isAndroid) {
@@ -50,8 +53,10 @@
   }
 </script>
 
-<div class="root" class:android={isAndroid}>
-  {#if isPanel}
+<div class="root" class:android={isAndroid} class:chat-root={isChatWindow}>
+  {#if isChatWindow}
+    <ChatIsland mode="standalone" onclose={() => invoke("hide_chat")} />
+  {:else if isPanel}
     <Panel {dashboard} bind:view oncollapse={collapse} showCollapse={!isAndroid} />
   {:else}
     <MiniBar {dashboard} onexpand={expand} />
@@ -59,6 +64,15 @@
 </div>
 
 <style>
+  .root.chat-root {
+    width: 100%;
+    height: 100vh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background: #1a1a19;
+  }
+
   .root.android {
     width: 100%;
     height: 100vh;

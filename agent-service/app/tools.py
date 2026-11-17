@@ -242,6 +242,24 @@ def save_report(alert_id: str, report: str) -> dict[str, Any]:
     )
 
 
+def search_alerts_raw(query: str = "", limit: int = 20) -> list[dict[str, Any]]:
+    """Synchronous alert search used by the chat UI picker."""
+    cfg, client = _ctx()
+    alerts = mi.search_alerts(cfg, client, _ns(
+        source="all", start="-24h", end="now", name=query or None,
+        instance=None, severity=None, status=None, limit=limit, pages=1, region=None,
+    ))
+    seen: set[tuple] = set()
+    out: list[dict[str, Any]] = []
+    for alert in alerts:
+        key = (alert.source, alert.title, alert.severity, alert.status)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(alert.to_dict())
+    return out
+
+
 TOOLS = [
     search_alerts, alert_detail, alert_rule, alert_history, related_alerts,
     metrics_around, traces_around, logs_around, memory_search, memory_add,

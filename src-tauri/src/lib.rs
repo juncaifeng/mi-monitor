@@ -245,6 +245,29 @@ fn show_panel(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_chat(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    if let Some(win) = app.get_webview_window("chat") {
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "android")]
+    let _ = app;
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_chat(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    if let Some(win) = app.get_webview_window("chat") {
+        win.hide().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "android")]
+    let _ = app;
+    Ok(())
+}
+
+#[tauri::command]
 fn hide_panel(app: AppHandle) -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     if let Some(panel) = app.get_webview_window("panel") {
@@ -361,7 +384,9 @@ pub fn run() {
             export_config_encrypted,
             import_config_encrypted,
             show_panel,
-            hide_panel
+            hide_panel,
+            open_chat,
+            hide_chat
         ])
         .setup(|app| {
             let cfg = config::load(app.handle());

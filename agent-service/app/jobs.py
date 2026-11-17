@@ -1,4 +1,4 @@
-"""In-memory analysis jobs with SSE event streams."""
+"""In-memory analysis/chat jobs with SSE event streams."""
 from __future__ import annotations
 
 import asyncio
@@ -11,22 +11,32 @@ from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
+    ModelRequest,
+    ModelResponse,
     PartDeltaEvent,
     TextPart,
     TextPartDelta,
+    ThinkingPartDelta,
+    UserPromptPart,
 )
 
 from .model_factory import build_model
 from .prompts import build_system_prompt
 from .settings import load as load_settings
+from .store import STORE
 from .tools import TOOLS, save_report
 
 
 @dataclass
 class Job:
     id: str
-    alert_id: str
+    alert_id: str = ""
     focus: str | None = None
+    session_id: str | None = None
+    message: str = ""
+    alert_ids: list[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)
+    kind: str = "analyze"  # analyze | chat
     status: str = "queued"
     report: str | None = None
     error: str | None = None
@@ -40,9 +50,26 @@ JOBS: dict[str, Job] = {}
 
 def create_job(alert_id: str, focus: str | None = None) -> Job:
     _prune()
-    job = Job(id=uuid.uuid4().hex[:12], alert_id=alert_id, focus=focus)
+    job = Job(id=uuid.uuid4().hex[:12], alert_id=alert_id, focus=focus, kind="analyze")
     JOBS[job.id] = job
     asyncio.create_task(run_job(job))
+    return job
+
+
+def create_chat_job(session_id: str, message: str,
+                    alert_ids: list[str] | None = None,
+                    skills: list[str] | None = None) -> Job:
+    _prune()
+    job = Job(
+        id=uuid.uuid4().hex[:12],
+        session_id=session_id,
+        message=message,
+        alert_ids=list(alert_ids or []),
+        skills=list(skills or []),
+        kind="chat",
+    )
+    JOBS[job.id] = job
+    asyncio.create_task(run_chat_job(job))
     return job
 
 
@@ -65,41 +92,70 @@ def _extract_text(result: Any) -> str:
     ).strip()
 
 
+def _history(messages: list[dict[str, str]]) -> list[Any]:
+    out: list[Any] = []
+    for message in messages:
+        role = message.get("role")
+        content = message.get("content") or ""
+        if not content:
+            continue
+        if role == "user":
+            out.append(ModelRequest(parts=[UserPromptPart(content=content)]))
+        elif role == "assistant":
+            out.append(ModelResponse(parts=[TextPart(content=content)]))
+    return out
+
+
+async def _stream(agent: Agent, job: Job, prompt: str,
+                  history: list[Any] | None) -> str:
+    async def emit(event: dict[str, Any]) -> None:
+        await job.queue.put(event)
+
+    settings = load_settings()
+    job.status = "running"
+    await emit({
+        "type": "status", "status": "running",
+        "provider": settings.provider, "model": settings.model,
+        "session_id": job.session_id,
+    })
+    limits = UsageLimits(request_limit=max(4, settings.max_steps))
+
+    async with agent.run_stream_events(
+        prompt, message_history=history, usage_limits=limits
+    ) as events:
+        async for event in events:
+            if isinstance(event, PartDeltaEvent):
+                delta = event.delta
+                if isinstance(delta, TextPartDelta) and delta.content_delta:
+                    await emit({"type": "text", "delta": delta.content_delta})
+                elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
+                    await emit({"type": "thinking", "delta": delta.content_delta})
+            elif isinstance(event, FunctionToolCallEvent):
+                await emit({
+                    "type": "tool_call",
+                    "name": event.part.tool_name,
+                    "args": event.part.args,
+                })
+            elif isinstance(event, FunctionToolResultEvent):
+                await emit({"type": "tool_result", "name": event.part.tool_name})
+        result = events.result
+
+    return _extract_text(result)
+
+
 async def run_job(job: Job) -> None:
     async def emit(event: dict[str, Any]) -> None:
         await job.queue.put(event)
 
     try:
         settings = load_settings()
-        job.status = "running"
-        await emit({
-            "type": "status", "status": "running",
-            "provider": settings.provider, "model": settings.model,
-        })
-        model = build_model(settings)
+        model = build_model(settings, job.id)
         agent = Agent(model, system_prompt=build_system_prompt(), tools=TOOLS, retries=2)
         prompt = f"请深度分析这条告警：{job.alert_id}"
         if job.focus:
             prompt += f"\n重点关注：{job.focus}"
-        limits = UsageLimits(request_limit=max(4, settings.max_steps))
 
-        async with agent.run_stream_events(prompt, usage_limits=limits) as events:
-            async for event in events:
-                if isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
-                    delta = event.delta.content_delta
-                    if delta:
-                        await emit({"type": "text", "delta": delta})
-                elif isinstance(event, FunctionToolCallEvent):
-                    await emit({
-                        "type": "tool_call",
-                        "name": event.part.tool_name,
-                        "args": event.part.args,
-                    })
-                elif isinstance(event, FunctionToolResultEvent):
-                    await emit({"type": "tool_result", "name": event.part.tool_name})
-            result = events.result
-
-        report = _extract_text(result)
+        report = await _stream(agent, job, prompt, None)
         if not report:
             raise RuntimeError("模型没有返回报告内容")
         job.report = report
@@ -118,3 +174,47 @@ async def run_job(job: Job) -> None:
         await emit({"type": "error", "message": job.error})
     finally:
         await emit({"type": "end"})
+
+
+async def run_chat_job(job: Job) -> None:
+    async def emit(event: dict[str, Any]) -> None:
+        await job.queue.put(event)
+
+    session_id = job.session_id or STORE.create()["id"]
+    job.session_id = session_id
+    try:
+        settings = load_settings()
+        model = build_model(settings, session_id)
+        agent = Agent(
+            model,
+            system_prompt=build_system_prompt(job.skills),
+            tools=TOOLS,
+            retries=2,
+        )
+        history = _history(STORE.history(session_id))
+        STORE.append(session_id, "user", job.message,
+                     {"alert_ids": job.alert_ids, "skills": job.skills})
+        STORE.touch_title(session_id, job.message)
+
+        parts: list[str] = []
+        if job.alert_ids:
+            parts.append("关联告警 ID：\n" + "\n".join(f"- {a}" for a in job.alert_ids))
+        if job.skills:
+            parts.append("使用技能：" + ", ".join(job.skills))
+        parts.append("用户消息：\n" + job.message)
+        prompt = "\n\n".join(parts)
+
+        report = await _stream(agent, job, prompt, history)
+        if not report:
+            raise RuntimeError("模型没有返回内容")
+        job.report = report
+        STORE.append(session_id, "assistant", report)
+        await emit({"type": "report", "markdown": report, "session_id": session_id})
+        job.status = "done"
+        await emit({"type": "status", "status": "done", "session_id": session_id})
+    except Exception as exc:
+        job.status = "error"
+        job.error = f"{type(exc).__name__}: {exc}"
+        await emit({"type": "error", "message": job.error, "session_id": session_id})
+    finally:
+        await emit({"type": "end", "session_id": session_id})
