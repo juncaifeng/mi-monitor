@@ -35,6 +35,9 @@ jobs:
       - name: Agent service syntax
         run: python -m compileall -q agent-service/app
 
+      - name: Install agent service test deps
+        run: python -m pip install pyyaml
+
       - name: Agent service unit tests
         env:
           PYTHONPATH: agent-service:tools/mi-alert
