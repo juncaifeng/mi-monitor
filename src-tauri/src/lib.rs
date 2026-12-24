@@ -305,7 +305,8 @@ fn open_workbench(
         if let Some(win) = app.get_webview_window("workbench") {
             let intent = {
                 let state = app.state::<AppState>();
-                state.workbench_intent.lock().unwrap().clone()
+                let value = state.workbench_intent.lock().unwrap().clone();
+                value
             };
             let _ = win.emit("workbench-navigate", intent);
             win.show().map_err(|e| e.to_string())?;
@@ -336,7 +337,8 @@ async fn refresh_dashboard(app: AppHandle) -> Result<(), String> {
         if state.refreshing.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        state.config.read().unwrap().clone()
+        let value = state.config.read().unwrap().clone();
+        value
     };
     tauri::async_runtime::spawn(async move {
         poller::poll_once(&app, &cfg).await;
