@@ -284,6 +284,68 @@ fn hide_panel(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn open_workbench(
+    app: AppHandle,
+    view: Option<String>,
+    alert: Option<String>,
+    skill: Option<String>,
+    prompt: Option<String>,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(state) = app.try_state::<AppState>() {
+            let mut guard = state.workbench_intent.lock().unwrap();
+            guard.seq += 1;
+            guard.view = view;
+            guard.alert = alert;
+            guard.skill = skill;
+            guard.prompt = prompt;
+        }
+        if let Some(win) = app.get_webview_window("workbench") {
+            let intent = {
+                let state = app.state::<AppState>();
+                state.workbench_intent.lock().unwrap().clone()
+            };
+            let _ = win.emit("workbench-navigate", intent);
+            win.show().map_err(|e| e.to_string())?;
+            let _ = win.unminimize();
+            win.set_focus().map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        Err("工作台窗口未初始化".into())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (view, alert, skill, prompt);
+        let _ = app;
+        Err("工作台仅在桌面端提供".into())
+    }
+}
+
+#[tauri::command]
+fn get_workbench_intent(state: tauri::State<AppState>) -> model::WorkbenchIntent {
+    state.workbench_intent.lock().unwrap().clone()
+}
+
+#[tauri::command]
+async fn refresh_dashboard(app: AppHandle) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let cfg = {
+        let state = app.state::<AppState>();
+        if state.refreshing.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        state.config.read().unwrap().clone()
+    };
+    tauri::async_runtime::spawn(async move {
+        poller::poll_once(&app, &cfg).await;
+        let state = app.state::<AppState>();
+        state.refreshing.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
 #[cfg(not(target_os = "android"))]
 fn toggle_window(app: &AppHandle) {
     if let Some(bar) = app.get_webview_window("main") {
@@ -356,10 +418,11 @@ fn register_hotkey(app: &AppHandle, hotkey: &str) {
 #[cfg(not(target_os = "android"))]
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
+    let workbench = MenuItem::with_id(app, "workbench", "打开工作台", true, None::<&str>)?;
     let chat = MenuItem::with_id(app, "chat", "打开对话", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &chat, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &workbench, &chat, &settings, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("mi-monitor")
@@ -371,6 +434,9 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_window(app),
+            "workbench" => {
+                let _ = open_workbench(app.clone(), None, None, None, None);
+            }
             "chat" => {
                 let _ = open_chat(app.clone());
             }
@@ -416,7 +482,10 @@ pub fn run() {
             show_panel,
             hide_panel,
             open_chat,
-            hide_chat
+            hide_chat,
+            open_workbench,
+            get_workbench_intent,
+            refresh_dashboard
         ])
         .setup(|app| {
             let cfg = config::load(app.handle());

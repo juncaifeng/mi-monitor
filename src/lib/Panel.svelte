@@ -25,6 +25,7 @@
     showCollapse?: boolean;
   } = $props();
 
+  const isAndroid = /Android/i.test(navigator.userAgent);
   const totals = $derived(dashboard?.totals);
   let selected = $state<AlertItem | null>(null);
   let chatAlert = $state<AlertItem | null>(null);
@@ -54,6 +55,11 @@
       mi-monitor
     </div>
     <div class="actions">
+      {#if !isAndroid}
+        <button class="icon-btn" onclick={() => invoke("open_workbench")} title="打开完整工作台" aria-label="打开完整工作台">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="8.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.5"/><rect x="3" y="14.5" width="7.5" height="6.5" rx="1.5"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.5"/></svg>
+        </button>
+      {/if}
       {#if view === "settings"}
         <button class="icon-btn" onclick={() => (view = "main")} title="返回">←</button>
       {:else}
