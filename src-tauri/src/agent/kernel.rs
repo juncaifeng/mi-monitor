@@ -154,7 +154,8 @@ async fn stream_turn(
             }
             let Some(choices) = val.get("choices").and_then(|c| c.as_array()) else { continue };
             if choices.is_empty() { continue; }
-            let delta = &choices[0]["delta"];
+            let choice = &choices[0];
+            let delta = &choice["delta"];
 
             let think = delta.get("reasoning_content").and_then(|v| v.as_str())
                 .or_else(|| delta.get("reasoning").and_then(|v| v.as_str()))
