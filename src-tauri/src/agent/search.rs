@@ -312,15 +312,12 @@ pub async fn search_alerts_internal(
 
     if sources.contains(&"sls") {
         if let Ok((project, sls_region)) = find_sls_alert_project(client, region).await {
-            let q = match status.filter(|s| !s.is_empty()) {
+            // Filter status server-side; apply name filter locally on title for robust substring matching
+            // (SLS phrase matching on names containing brackets/operators can miss exact substrings).
+            let query = match status.filter(|s| !s.is_empty()) {
                 Some(st) => format!("\"alert.status\": \"{}\"", st.replace('"', "")),
                 None => "not \"alert.status\": \"inactive\"".to_string(),
             };
-            let mut parts = vec![q];
-            if let Some(n) = name.filter(|s| !s.is_empty()) {
-                parts.push(format!("\"alert.alert_name\": \"{}\"", n.replace('"', "")));
-            }
-            let query = parts.join(" and ");
             for offset in (0..limit.max(100).min(500)).step_by(100) {
                 let data = client.sls_logs(&project, SLS_ALERT_LOGSTORE, &sls_region, start_s, end_s, &query, 100, offset as u32).await?;
                 let rows = data.get("data").and_then(|r| r.as_array()).cloned().unwrap_or_default();

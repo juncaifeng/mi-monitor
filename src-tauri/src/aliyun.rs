@@ -173,6 +173,19 @@ impl AliyunClient {
         resource: &str,
         body: Option<Value>,
     ) -> Result<Value, String> {
+        self.sls_inner(host, method, resource, resource, body).await
+    }
+
+    /// SLS ROA request separating the signature resource path from the full request path+query
+    /// (non-subresource query params like offset/size must be in URL but NOT in signature).
+    async fn sls_inner(
+        &self,
+        host: &str,
+        method: &str,
+        resource: &str,
+        url_path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
         let body_str = body
             .as_ref()
             .map(|b| serde_json::to_string(b).unwrap_or_default())
@@ -201,7 +214,7 @@ impl AliyunClient {
         );
         let signature = hmac_sha1_b64(&self.sk, &string_to_sign);
 
-        let url = format!("https://{}{}", host, resource);
+        let url = format!("https://{}{}", host, url_path);
         let req_method = if method == "POST" {
             reqwest::Method::POST
         } else {
@@ -591,7 +604,7 @@ impl AliyunClient {
     ) -> Result<Value, String> {
         let _ = alert_name;
         let host = format!("{project}.{region}.log.aliyuncs.com");
-        self.sls(&host, "GET", "/alerts", None).await
+        self.sls_inner(&host, "GET", "/alerts", "/alerts?offset=0&size=100", None).await
     }
 
     /// Get an ARMS Prometheus API token (used as a Bearer token).
