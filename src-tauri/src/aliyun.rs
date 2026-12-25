@@ -589,12 +589,9 @@ impl AliyunClient {
         region: &str,
         alert_name: Option<&str>,
     ) -> Result<Value, String> {
+        let _ = alert_name;
         let host = format!("{project}.{region}.log.aliyuncs.com");
-        let mut resource = String::from("/alerts?offset=0&size=50");
-        if let Some(n) = alert_name.filter(|s| !s.is_empty()) {
-            resource.push_str(&format!("&alertName={}", pct(n)));
-        }
-        self.sls(&host, "GET", &resource, None).await
+        self.sls(&host, "GET", "/alerts", None).await
     }
 
     /// Get an ARMS Prometheus API token (used as a Bearer token).

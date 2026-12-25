@@ -291,12 +291,16 @@ function switchView(v: ViewName): void {
 }
 
 // ── Agent connectivity & sessions ────────────────────────────────────────────
+let agentCheckSeq = 0;
 async function checkAgent(silent = true, override?: Partial<AgentOpts>): Promise<boolean> {
+  const seq = ++agentCheckSeq;
   const opts = agentOpts(override);
   if (isLocalAgentMode()) {
     try {
       await agentApi.health(opts);
+      if (seq !== agentCheckSeq) return false;
       const s = await agentApi.settings(opts);
+      if (seq !== agentCheckSeq) return false;
       state.agent.online = true;
       state.agent.checked = true;
       state.agent.provider = String(s.provider || "local-rust");
@@ -312,6 +316,7 @@ async function checkAgent(silent = true, override?: Partial<AgentOpts>): Promise
       if (!silent) toast(s.api_key_set === false ? "内置 Agent 已就绪，但还没填写模型 API Key，请在下方补充后保存" : "本机内置 Rust Agent 已就绪（无需外部服务）");
       return true;
     } catch (e) {
+      if (seq !== agentCheckSeq) return false;
       state.agent.online = false;
       state.agent.checked = true;
       updateAgentConnUI(state);
@@ -322,15 +327,18 @@ async function checkAgent(silent = true, override?: Partial<AgentOpts>): Promise
   const t0 = performance.now();
   try {
     await agentApi.health(opts);
+    if (seq !== agentCheckSeq) return false;
     const latency = Math.round(performance.now() - t0);
     let modelInfo = { provider: "", model: "" };
     try {
       const s = await agentApi.settings(opts);
+      if (seq !== agentCheckSeq) return false;
       modelInfo = {
         provider: String(s.provider || ""),
         model: String(s.model || ""),
       };
     } catch (e) {
+      if (seq !== agentCheckSeq) return false;
       state.agent.online = false;
       state.agent.checked = true;
       state.agent.obsResult = friendlyAgentError(e);
@@ -352,6 +360,7 @@ async function checkAgent(silent = true, override?: Partial<AgentOpts>): Promise
     if (!silent) toast(`Agent 连接成功（延迟 ${latency}ms）`);
     return true;
   } catch (e) {
+    if (seq !== agentCheckSeq) return false;
     state.agent.online = false;
     state.agent.checked = true;
     updateAgentConnUI(state);

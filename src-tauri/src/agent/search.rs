@@ -313,12 +313,12 @@ pub async fn search_alerts_internal(
     if sources.contains(&"sls") {
         if let Ok((project, sls_region)) = find_sls_alert_project(client, region).await {
             let q = match status.filter(|s| !s.is_empty()) {
-                Some(st) => format!("\"alert.status\": '{}'", st),
-                None => "not \"alert.status\": 'inactive'".to_string(),
+                Some(st) => format!("\"alert.status\": \"{}\"", st.replace('"', "")),
+                None => "not \"alert.status\": \"inactive\"".to_string(),
             };
             let mut parts = vec![q];
             if let Some(n) = name.filter(|s| !s.is_empty()) {
-                parts.push(format!("\"alert.alert_name\": '{}'", n.replace('\'', "")));
+                parts.push(format!("\"alert.alert_name\": \"{}\"", n.replace('"', "")));
             }
             let query = parts.join(" and ");
             for offset in (0..limit.max(100).min(500)).step_by(100) {
@@ -386,7 +386,7 @@ fn alert_window_for_id(id: &str, now: i64) -> Result<(&'static str, i64, i64, St
         return Ok(("cms", ms / 1000 - 86400, ms / 1000 + 86400, rest.to_string()));
     }
     if let Some(rest) = id.strip_prefix("sls:") {
-        let name = rest.split(':').next().unwrap_or("").to_string();
+        let name = if rest.contains(':') { rest.split(':').next().unwrap_or("").to_string() } else { String::new() };
         return Ok(("sls", now - 86400, now, name));
     }
     // Treat non-prefixed input as alert name search

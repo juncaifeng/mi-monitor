@@ -553,7 +553,27 @@ async fn run_tool_inner(
                 }
                 "sls" => {
                     let (proj, sls_region) = super::search::find_sls_alert_project(client, &region).await?;
-                    client.sls_list_alerts_api(&proj, &sls_region, name_opt).await
+                    let mut data = client.sls_list_alerts_api(&proj, &sls_region, name_opt).await?;
+                    if let Some(n) = name_opt {
+                        let low = n.to_lowercase();
+                        let filter_arr = |arr: &Vec<Value>| -> Vec<Value> {
+                            arr.iter().filter(|x| {
+                                let nm = x.get("alert_name").or_else(|| x.get("displayName")).or_else(|| x.get("name")).and_then(|v| v.as_str()).unwrap_or("");
+                                nm.to_lowercase().contains(&low)
+                            }).cloned().collect()
+                        };
+                        if let Some(arr) = data.as_array().cloned() {
+                            data = Value::Array(filter_arr(&arr));
+                        } else if let Some(obj) = data.as_object_mut() {
+                            for key in ["results", "alerts", "data"] {
+                                if let Some(arr) = obj.get(key).and_then(|v| v.as_array()).cloned() {
+                                    obj.insert(key.to_string(), Value::Array(filter_arr(&arr)));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    Ok(data)
                 }
                 other => Err(format!("未知 source: {other}")),
             }
