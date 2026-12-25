@@ -379,14 +379,14 @@ async fn cms_metric_series(
     dims: Option<&BTreeMap<String, String>>,
 ) -> Result<Vec<Value>, String> {
     let mut params = BTreeMap::new();
-    params.insert("Namespace".into(), namespace.to_string());
-    params.insert("MetricName".into(), metric.to_string());
-    params.insert("StartTime".into(), start_ms.to_string());
-    params.insert("EndTime".into(), end_ms.to_string());
-    params.insert("Period".into(), period.to_string());
-    params.insert("Length".into(), "1440".into());
+    params.insert("Namespace".to_string(), namespace.to_string());
+    params.insert("MetricName".to_string(), metric.to_string());
+    params.insert("StartTime".to_string(), start_ms.to_string());
+    params.insert("EndTime".to_string(), end_ms.to_string());
+    params.insert("Period".to_string(), period.to_string());
+    params.insert("Length".to_string(), "1440".into());
     if let Some(d) = dims.filter(|m| !m.is_empty()) {
-        params.insert("Dimensions".into(), serde_json::to_string(d).unwrap_or_default());
+        params.insert("Dimensions".to_string(), serde_json::to_string(d).unwrap_or_default());
     }
     let data = client.rpc(&format!("metrics.{region}.aliyuncs.com"), "DescribeMetricList", "2019-01-01", params).await?;
     let mut points = parse_datapoints(data.get("Datapoints"));
@@ -443,7 +443,7 @@ async fn run_tool_inner(
                 if s.chars().count() > 6000 {
                     let short: String = s.chars().take(6000).collect();
                     if let Some(obj) = detail.as_object_mut() {
-                        obj.insert("raw_truncated_preview".into(), json!(short));
+                        obj.insert("raw_truncated_preview".to_string(), json!(short));
                         obj.remove("raw");
                     }
                 }
@@ -522,7 +522,7 @@ async fn run_tool_inner(
             }));
             let items: Vec<Value> = scored.into_iter().take(limit).map(|(sc, a)| {
                 let mut obj = strip_raw(a);
-                obj.as_object_mut().unwrap().insert("score".into(), json!(sc));
+                obj.as_object_mut().unwrap().insert("score".to_string(), json!(sc));
                 obj
             }).collect();
             Ok(json!({"alert_id": id, "window_minutes": minutes, "count": items.len(), "related": items}))
@@ -533,22 +533,22 @@ async fn run_tool_inner(
             match source {
                 "arms" => {
                     let mut params = BTreeMap::new();
-                    params.insert("RegionId".into(), region.clone());
-                    params.insert("Page".into(), "1".into());
-                    params.insert("Size".into(), "50".into());
-                    params.insert("AlertType".into(), "APPLICATION_MONITORING_ALERT_RULE".into());
+                    params.insert("RegionId".to_string(), region.clone());
+                    params.insert("Page".to_string(), "1".into());
+                    params.insert("Size".to_string(), "50".into());
+                    params.insert("AlertType".to_string(), "APPLICATION_MONITORING_ALERT_RULE".into());
                     if let Some(n) = name_opt {
-                        params.insert("AlertNames".into(), json!([n]).to_string());
+                        params.insert("AlertNames".to_string(), json!([n]).to_string());
                     }
                     client.rpc(&format!("arms.{region}.aliyuncs.com"), "GetAlertRules", "2019-08-08", params).await
                 }
                 "cms" => {
                     let mut params = BTreeMap::new();
-                    params.insert("Page".into(), "1".into());
-                    params.insert("PageSize".into(), "50".into());
-                    if let Some(n) = name_opt { params.insert("RuleName".into(), n.to_string()); }
-                    if let Some(ns) = s(args, "namespace") { params.insert("Namespace".into(), ns.to_string()); }
-                    if let Some(m) = s(args, "metric_name") { params.insert("MetricName".into(), m.to_string()); }
+                    params.insert("Page".to_string(), "1".into());
+                    params.insert("PageSize".to_string(), "50".into());
+                    if let Some(n) = name_opt { params.insert("RuleName".to_string(), n.to_string()); }
+                    if let Some(ns) = s(args, "namespace") { params.insert("Namespace".to_string(), ns.to_string()); }
+                    if let Some(m) = s(args, "metric_name") { params.insert("MetricName".to_string(), m.to_string()); }
                     client.rpc(&format!("metrics.{region}.aliyuncs.com"), "DescribeMetricRuleList", "2019-01-01", params).await
                 }
                 "sls" => {
@@ -586,14 +586,14 @@ async fn run_tool_inner(
                 // CMS dimensions often embedded in raw.Dimension or InstanceId
                 if let Some(inst) = detail.get("instance").and_then(|v| v.as_str()) {
                     if detail.get("source").and_then(|v| v.as_str()) == Some("cms") && !inst.starts_with("cn-") {
-                        dims.insert("instanceId".into(), inst.to_string());
+                        dims.insert("instanceId".to_string(), inst.to_string());
                     }
                 }
             }
             let ns = namespace.ok_or("无法确定指标命名空间：请提供 namespace 与 metric_name，或使用 CMS 来源告警的 alert_id")?;
             let m = metric.ok_or("无法确定指标名 metric_name")?;
             if let Some(inst) = s(args, "instance_id") {
-                dims.insert("instanceId".into(), inst.to_string());
+                dims.insert("instanceId".to_string(), inst.to_string());
             }
             let dims_ref = if dims.is_empty() { None } else { Some(&dims) };
             let points = cms_metric_series(client, &region, &ns, &m, start_ms, end_ms, period, dims_ref).await?;
@@ -621,13 +621,13 @@ async fn run_tool_inner(
                 (now * 1000 - mins * 60_000, now * 1000)
             };
             let mut params = BTreeMap::new();
-            params.insert("RegionId".into(), region.clone());
-            params.insert("StartTime".into(), start_ms.to_string());
-            params.insert("EndTime".into(), end_ms.to_string());
-            params.insert("Reverse".into(), "true".into());
-            if let Some(sv) = s(args, "service") { params.insert("ServiceName".into(), sv.to_string()); }
-            if let Some(op) = s(args, "operation") { params.insert("OperationName".into(), op.to_string()); }
-            if let Some(md) = args.get("min_duration").and_then(|v| v.as_i64()) { params.insert("MinDuration".into(), md.to_string()); }
+            params.insert("RegionId".to_string(), region.clone());
+            params.insert("StartTime".to_string(), start_ms.to_string());
+            params.insert("EndTime".to_string(), end_ms.to_string());
+            params.insert("Reverse".to_string(), "true".into());
+            if let Some(sv) = s(args, "service") { params.insert("ServiceName".to_string(), sv.to_string()); }
+            if let Some(op) = s(args, "operation") { params.insert("OperationName".to_string(), op.to_string()); }
+            if let Some(md) = args.get("min_duration").and_then(|v| v.as_i64()) { params.insert("MinDuration".to_string(), md.to_string()); }
             let data = client.rpc(&format!("arms.{region}.aliyuncs.com"), "SearchTraces", "2019-08-08", params).await?;
             let traces = data.get("TraceInfos").or_else(|| data.get("Traces")).or_else(|| data.get("Data")).and_then(|t| t.as_array()).cloned().unwrap_or_default();
             let limit = i64_or(args, "limit", 10).clamp(1, 30) as usize;
@@ -701,18 +701,18 @@ async fn run_tool_inner(
             let period = i64_or(args, "period", 300).clamp(60, 3600);
             let limit = i64_or(args, "limit", 10).clamp(1, 50);
             let mut dims = BTreeMap::new();
-            if let Some(inst) = s(args, "instance") { dims.insert("instanceId".into(), inst.to_string()); }
-            if let Some(vh) = s(args, "vhost") { dims.insert("vhostName".into(), vh.to_string()); }
-            if let Some(q) = s(args, "queue") { dims.insert("queueName".into(), q.to_string()); }
+            if let Some(inst) = s(args, "instance") { dims.insert("instanceId".to_string(), inst.to_string()); }
+            if let Some(vh) = s(args, "vhost") { dims.insert("vhostName".to_string(), vh.to_string()); }
+            if let Some(q) = s(args, "queue") { dims.insert("queueName".to_string(), q.to_string()); }
             let mut p_params = BTreeMap::new();
-            p_params.insert("Namespace".into(), "acs_amqp".to_string());
-            p_params.insert("MetricName".into(), "InstanceVhostQueueMessageAccum".to_string());
-            p_params.insert("StartTime".into(), (start_s * 1000).to_string());
-            p_params.insert("EndTime".into(), (end_s * 1000).to_string());
-            p_params.insert("Period".into(), period.to_string());
-            p_params.insert("Length".into(), "1440".to_string());
+            p_params.insert("Namespace".to_string(), "acs_amqp".to_string());
+            p_params.insert("MetricName".to_string(), "InstanceVhostQueueMessageAccum".to_string());
+            p_params.insert("StartTime".to_string(), (start_s * 1000).to_string());
+            p_params.insert("EndTime".to_string(), (end_s * 1000).to_string());
+            p_params.insert("Period".to_string(), period.to_string());
+            p_params.insert("Length".to_string(), "1440".to_string());
             if !dims.is_empty() {
-                p_params.insert("Dimensions".into(), serde_json::to_string(&dims).unwrap_or_default());
+                p_params.insert("Dimensions".to_string(), serde_json::to_string(&dims).unwrap_or_default());
             }
             let raw = client.rpc(&format!("metrics.{region}.aliyuncs.com"), "DescribeMetricList", "2019-01-01", p_params).await?;
             let raw_points = parse_datapoints(raw.get("Datapoints"));
@@ -760,7 +760,7 @@ async fn run_tool_inner(
         "mq_consumers" => {
             // 1. Find RabbitMQ instance
             let mut inst_params = BTreeMap::new();
-            inst_params.insert("MaxResults".into(), "50".into());
+            inst_params.insert("MaxResults".to_string(), "50".into());
             let inst_resp = client.rpc(&format!("amqp-open.{region}.aliyuncs.com"), "ListInstances", "2019-12-12", inst_params).await?;
             let inst_list = inst_resp.pointer("/Data/Instances").or_else(|| inst_resp.get("Instances")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
             let wanted_inst = s(args, "instance");
@@ -778,9 +778,9 @@ async fn run_tool_inner(
             let limit = i64_or(args, "limit", 15).clamp(1, 50) as usize;
 
             let mut q_params = BTreeMap::new();
-            q_params.insert("InstanceId".into(), inst_id.clone());
-            q_params.insert("VirtualHost".into(), vhost.to_string());
-            q_params.insert("MaxResults".into(), "100".into());
+            q_params.insert("InstanceId".to_string(), inst_id.clone());
+            q_params.insert("VirtualHost".to_string(), vhost.to_string());
+            q_params.insert("MaxResults".to_string(), "100".into());
             let q_resp = client.rpc(&format!("amqp-open.{region}.aliyuncs.com"), "ListQueues", "2019-12-12", q_params).await?;
             let queues = q_resp.get("Queues").or_else(|| q_resp.pointer("/Data/Queues")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
             let filtered: Vec<&Value> = queues.iter().filter(|q| {
@@ -792,10 +792,10 @@ async fn run_tool_inner(
             for q in filtered {
                 let qname = q.get("Queue").or_else(|| q.get("QueueName")).and_then(|v| v.as_str()).unwrap_or("");
                 let mut c_params = BTreeMap::new();
-                c_params.insert("InstanceId".into(), inst_id.clone());
-                c_params.insert("VirtualHost".into(), vhost.to_string());
-                c_params.insert("Queue".into(), qname.to_string());
-                c_params.insert("QueryCount".into(), "50".into());
+                c_params.insert("InstanceId".to_string(), inst_id.clone());
+                c_params.insert("VirtualHost".to_string(), vhost.to_string());
+                c_params.insert("Queue".to_string(), qname.to_string());
+                c_params.insert("QueryCount".to_string(), "50".into());
                 let c_resp = client.rpc(&format!("amqp-open.{region}.aliyuncs.com"), "ListQueueConsumers", "2019-12-12", c_params).await;
                 let (consumer_count, last_consume) = match c_resp {
                     Ok(cv) => {

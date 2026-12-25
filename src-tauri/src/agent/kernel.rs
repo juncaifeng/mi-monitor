@@ -1,13 +1,12 @@
 use super::search::now_unix;
 use super::session::{
-    build_llm_history, estimate_tokens, load_session, new_id, save_session, session_tokens, Session,
-    StoredMessage,
+    build_llm_history, load_session, new_id, save_session, session_tokens, StoredMessage,
 };
 use super::tools::{build_system_prompt, execute_tool, tool_definitions};
 use super::JobSlot;
 use crate::aliyun::AliyunClient;
 use crate::state::AppState;
-use futures::StreamExt;
+use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -19,9 +18,9 @@ const COMPACT_RATIO: f64 = 0.7;
 
 fn push_event(slot: &JobSlot, mut ev: Value) {
     if let Some(obj) = ev.as_object_mut() {
-        obj.insert("session_id".into(), json!(slot.session_id));
+        obj.insert("session_id".to_string(), json!(slot.session_id));
         let mut events = slot.events.lock().unwrap();
-        obj.insert("seq".into(), json!(events.len()));
+        obj.insert("seq".to_string(), json!(events.len()));
         events.push(ev);
     }
 }

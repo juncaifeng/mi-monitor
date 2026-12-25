@@ -108,18 +108,18 @@ fn parse_arms_event(e: &Value) -> Option<Value> {
     let end_str = val_str(e, "EndTime");
     let end_ts = end_str.as_deref().and_then(|s| parse_time_sec(s, 0).ok()).filter(|&x| x > 0);
     let mut obj = Map::new();
-    obj.insert("id".into(), json!(format!("arms:{name}:{start}:{severity}")));
-    obj.insert("source".into(), json!("arms"));
-    obj.insert("severity".into(), json!(severity));
-    obj.insert("status".into(), json!(status));
-    obj.insert("title".into(), json!(name));
-    obj.insert("instance".into(), val_str(e, "IntegrationName").map(|s| json!(s)).unwrap_or(Value::Null));
-    obj.insert("ts".into(), json!(ts));
+    obj.insert("id".to_string(), json!(format!("arms:{name}:{start}:{severity}")));
+    obj.insert("source".to_string(), json!("arms"));
+    obj.insert("severity".to_string(), json!(severity));
+    obj.insert("status".to_string(), json!(status));
+    obj.insert("title".to_string(), json!(name));
+    obj.insert("instance".to_string(), val_str(e, "IntegrationName").map(|s| json!(s)).unwrap_or(Value::Null));
+    obj.insert("ts".to_string(), json!(ts));
     if let Some(end) = end_ts {
-        obj.insert("end_ts".into(), json!(end));
+        obj.insert("end_ts".to_string(), json!(end));
     }
-    obj.insert("detail".into(), val_str(e, "Description").map(|s| json!(s)).unwrap_or(Value::Null));
-    obj.insert("raw".into(), e.clone());
+    obj.insert("detail".to_string(), val_str(e, "Description").map(|s| json!(s)).unwrap_or(Value::Null));
+    obj.insert("raw".to_string(), e.clone());
     Some(Value::Object(obj))
 }
 
@@ -222,7 +222,7 @@ pub async fn find_sls_alert_project(client: &AliyunClient, region_hint: &str) ->
         if r.is_empty() { continue; }
         if let Ok(names) = client.sls_list_projects(r).await {
             if let Some(proj) = pick_alert_project(&names, r) {
-                sls_proj_cache().lock().unwrap().insert("default".into(), (proj.clone(), r.to_string()));
+                sls_proj_cache().lock().unwrap().insert("default".to_string(), (proj.clone(), r.to_string()));
                 return Ok((proj, r.to_string()));
             }
         }
@@ -261,12 +261,12 @@ pub async fn search_alerts_internal(
             let chunk_end = (cursor + 3 * 86400).min(end_s);
             for page in 1..=pages.min(5) {
                 let mut params = BTreeMap::new();
-                params.insert("StartTime".into(), cst_fmt(cursor));
-                params.insert("EndTime".into(), cst_fmt(chunk_end));
-                params.insert("Page".into(), page.to_string());
-                params.insert("Size".into(), "100".into());
+                params.insert("StartTime".to_string(), cst_fmt(cursor));
+                params.insert("EndTime".to_string(), cst_fmt(chunk_end));
+                params.insert("Page".to_string(), page.to_string());
+                params.insert("Size".to_string(), "100".into());
                 if let Some(n) = name.filter(|s| !s.is_empty()) {
-                    params.insert("AlertName".into(), n.to_string());
+                    params.insert("AlertName".to_string(), n.to_string());
                 }
                 let data = client.rpc(&format!("arms.{region}.aliyuncs.com"), "ListAlertEvents", "2019-08-08", params).await?;
                 let events = data.pointer("/PageBean/Events").and_then(|e| e.as_array()).cloned().unwrap_or_default();
@@ -288,15 +288,15 @@ pub async fn search_alerts_internal(
             let chunk_end = (cursor + 15 * 86400).min(end_s);
             for page in 1..=pages.min(5) {
                 let mut params = BTreeMap::new();
-                params.insert("StartTime".into(), (cursor * 1000).to_string());
-                params.insert("EndTime".into(), (chunk_end * 1000).to_string());
-                params.insert("PageNumber".into(), page.to_string());
-                params.insert("PageSize".into(), "100".into());
+                params.insert("StartTime".to_string(), (cursor * 1000).to_string());
+                params.insert("EndTime".to_string(), (chunk_end * 1000).to_string());
+                params.insert("PageNumber".to_string(), page.to_string());
+                params.insert("PageSize".to_string(), "100".into());
                 if let Some(n) = name.filter(|s| !s.is_empty()) {
-                    params.insert("RuleName".into(), n.to_string());
+                    params.insert("RuleName".to_string(), n.to_string());
                 }
                 if let Some(inst) = instance.filter(|s| !s.is_empty()) {
-                    params.insert("InstanceId".into(), inst.to_string());
+                    params.insert("InstanceId".to_string(), inst.to_string());
                 }
                 let data = client.rpc(&format!("metrics.{region}.aliyuncs.com"), "DescribeAlertLogList", "2019-01-01", params).await?;
                 let logs = data.get("AlertLogList").and_then(|e| e.as_array()).cloned().unwrap_or_default();
@@ -427,4 +427,42 @@ pub async fn alert_detail_internal(client: &AliyunClient, region: &str, id: &str
         }
     }
     Err(format!("未找到告警 {id}（已查询 {source} 近端窗口）"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_and_absolute_time_parse() {
+        let now = 1_700_000_000i64;
+        assert_eq!(parse_time_sec("now", now).unwrap(), now);
+        assert_eq!(parse_time_sec("-30m", now).unwrap(), now - 1800);
+        assert_eq!(parse_time_sec("-2h", now).unwrap(), now - 7200);
+        assert_eq!(parse_time_sec("-1d", now).unwrap(), now - 86400);
+        assert_eq!(parse_time_sec("1700000000000", now).unwrap(), 1700000000);
+        // CST naive string: 2023-11-14 22:13:20 CST == 2023-11-14 14:13:20 UTC == 1700000000 - offset
+        let ts = parse_time_sec("2023-11-14 14:13:20", now).unwrap();
+        assert_eq!(cst_fmt(ts), "2023-11-14 14:13:20");
+    }
+
+    #[test]
+    fn severity_and_status_matching() {
+        assert!(sev_match("P3", "P3+"));
+        assert!(sev_match("P4", "P3+"));
+        assert!(!sev_match("P2", "P3+"));
+        assert!(status_match("active", "firing"));
+        assert!(status_match("firing", "active"));
+    }
+
+    #[test]
+    fn alert_id_window_parsing() {
+        let now = 1_700_000_000i64;
+        let (src, start, end, needle) = alert_window_for_id("arms:CPU高:2023-11-14 21:00:00:P1", now).unwrap();
+        assert_eq!(src, "arms");
+        assert_eq!(needle, "CPU高");
+        assert!(end > start);
+        let (csrc, _cs, _ce, _cn) = alert_window_for_id("cms:rule|rm-1|cpu:1700000000000:P1", now).unwrap();
+        assert_eq!(csrc, "cms");
+    }
 }

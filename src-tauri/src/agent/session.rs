@@ -166,3 +166,47 @@ pub fn build_llm_history(messages: &[StoredMessage]) -> Vec<Value> {
 pub fn memory_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("memory")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn estimate_tokens_cjk_and_ascii() {
+        assert_eq!(estimate_tokens("你好"), 2);
+        assert_eq!(estimate_tokens("abcd"), 1);
+        assert_eq!(estimate_tokens(""), 0);
+    }
+
+    #[test]
+    fn session_file_roundtrip_and_llm_history() {
+        let tmp = std::env::temp_dir().join(format!("wb-agent-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let s = Session {
+            id: "ses_test1".into(),
+            title: "测试会话".into(),
+            created_at: 1000.0,
+            updated_at: 1001.0,
+            messages: vec![
+                StoredMessage {
+                    role: "user".into(), content: "你好".into(), compacted: false,
+                    created_at: 1.0, meta: json!({}), llm: json!({"role":"user","content":"你好"}),
+                },
+                StoredMessage {
+                    role: "assistant".into(), content: "结论A".into(), compacted: false,
+                    created_at: 2.0, meta: json!({}), llm: json!({"role":"assistant","content":"结论A"}),
+                },
+            ],
+        };
+        save_session(&tmp, &s).unwrap();
+        let loaded = load_session(&tmp, "ses_test1").unwrap();
+        assert_eq!(loaded.title, "测试会话");
+        assert_eq!(loaded.messages.len(), 2);
+        let hist = build_llm_history(&loaded.messages);
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[0]["role"], "user");
+        // Path traversal rejected
+        assert!(load_session(&tmp, "../../etc/passwd").is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
