@@ -324,8 +324,31 @@ export function appTemplate(): string {
             </section>
 
             <section class="panel" aria-label="Agent 服务">
-              <div class="panel-head"><h2 class="panel-title">Agent 深度分析服务</h2><span class="spacer"></span><span class="conn-pill" id="agent-conn-pill"><i></i>检测中</span></div>
+              <div class="panel-head"><h2 class="panel-title">Agent 助手运行方式</h2><span class="spacer"></span><span class="conn-pill" id="agent-conn-pill"><i></i>检测中</span></div>
               <div class="panel-body">
+                <div class="setting-row" style="margin-bottom:10px">
+                  <div class="od-field od-fill"><span>Agent 运行模式</span><small class="hint-text">本机内置 Rust：进程内直接运行，无需外部服务（手机端默认）；外部服务：连接电脑上的 Python agent-service</small></div>
+                  <div class="seg" role="group" aria-label="Agent 运行模式">
+                    <button type="button" data-amode="local">本机内置 Rust</button>
+                    <button type="button" data-amode="external">外部服务</button>
+                  </div>
+                </div>
+                <div id="local-agent-box" hidden>
+                  <div class="form-row">
+                    <div class="field-col wide"><label for="llm-base-url">模型接口 Base URL（OpenAI 兼容）</label><input type="text" id="llm-base-url" value="https://opencode.ai/inference/go/openai/v1"></div>
+                    <div class="field-col narrow"><label for="llm-model">模型 ID</label><input type="text" id="llm-model" value="deepseek-v4.1-flash"></div>
+                  </div>
+                  <div class="form-row" style="margin-top:8px">
+                    <div class="field-col wide"><label for="llm-api-key">LLM API Key（留空不改；随加密导出一起备份）</label><input type="password" id="llm-api-key" value="" autocomplete="new-password"></div>
+                    <div class="field-col narrow"><label for="llm-context-window">上下文窗口 tokens</label><input type="number" id="llm-context-window" value="131072" min="8192" step="1024"></div>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px">
+                    <button class="btn sm primary" type="button" id="test-local-agent-btn">保存并检测内置 Agent</button>
+                    <button class="btn sm" type="button" id="open-classic-chat-local">打开经典对话窗口</button>
+                    <span class="hint-text">阿里云 AK/SK 与模型 Key 均只保存在本机，Agent 工具直接发起只读查询。</span>
+                  </div>
+                </div>
+                <div id="external-agent-box">
                 <div class="form-row">
                   <div class="field-col wide"><label for="agent-addr">Agent 服务地址</label><input type="text" id="agent-addr" value="http://127.0.0.1:8787"></div>
                   <div class="field-col narrow"><label for="agent-tok">服务 Token（留空不改）</label><input type="password" id="agent-tok" value="" autocomplete="new-password"></div>
@@ -339,6 +362,7 @@ export function appTemplate(): string {
                   <strong>Agent 服务未启动或不可达</strong>
                   <p>桌面 App 不会自动拉起 Python 服务。请在电脑上双击 <code>agent-service/start.bat</code>（默认监听 8787 端口），或确认此处填写的局域网地址与 Token 正确。</p>
                   <button class="btn sm" type="button" id="retry-agent-btn">重新检测</button>
+                </div>
                 </div>
               </div>
             </section>

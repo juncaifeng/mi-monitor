@@ -13,6 +13,13 @@ export function populateSettings(state: WbState): void {
   state.settingsDraft.enableSls = cfg.enable_sls;
   state.settingsDraft.enableProm = cfg.enable_prom;
   state.settingsDraft.autostart = cfg.autostart;
+  state.settingsDraft.agentMode = cfg.agent_mode === "local" ? "local" : "external";
+  ($("llm-base-url") as HTMLInputElement).value = cfg.llm_base_url || "https://opencode.ai/inference/go/openai/v1";
+  ($("llm-model") as HTMLInputElement).value = cfg.llm_model || "deepseek-v4.1-flash";
+  ($("llm-context-window") as HTMLInputElement).value = String(cfg.llm_context_window || 131072);
+  const llmKeyInput = $("llm-api-key") as HTMLInputElement;
+  llmKeyInput.value = "";
+  llmKeyInput.placeholder = cfg.llm_api_key ? "已配置 LLM API Key，留空保持不变" : "请输入模型 API Key（OpenCode Go 等）";
 
   const akInput = $("set-ak") as HTMLInputElement;
   const skInput = $("set-sk") as HTMLInputElement;
@@ -45,6 +52,11 @@ export function syncSwitches(state: WbState): void {
     el.setAttribute("aria-checked", String(Boolean(map[k])));
   });
   $("cfg-autostart").setAttribute("aria-checked", String(state.settingsDraft.autostart));
+  document.querySelectorAll<HTMLElement>("[data-amode]").forEach((el) => {
+    el.setAttribute("aria-pressed", String(el.getAttribute("data-amode") === state.settingsDraft.agentMode));
+  });
+  $("local-agent-box").hidden = state.settingsDraft.agentMode !== "local";
+  $("external-agent-box").hidden = state.settingsDraft.agentMode !== "external";
 }
 
 function renderThresholds(cfg: AppConfig): void {
@@ -87,6 +99,21 @@ export function updateAgentConnUI(state: WbState): void {
   const pill = $("agent-conn-pill");
   const box = $("agent-off-box");
   const txt = $("agent-status-text");
+  if (state.settingsDraft.agentMode === "local" || state.config?.agent_mode === "local") {
+    box.hidden = true;
+    if (state.agent.online) {
+      pill.className = "conn-pill ok";
+      pill.innerHTML = "<i></i>本机内置运行中";
+      txt.textContent = state.agent.model
+        ? `模型：${state.agent.model}（无需外部服务）`
+        : "内置 Rust Agent 就绪";
+    } else {
+      pill.className = "conn-pill";
+      pill.innerHTML = "<i></i>未就绪";
+      txt.textContent = "检查内置 Agent 状态…";
+    }
+    return;
+  }
   if (!state.agent.checked) {
     pill.className = "conn-pill";
     pill.innerHTML = "<i></i>检测中";

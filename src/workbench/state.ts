@@ -65,6 +65,7 @@ export interface WbState {
     enableSls: boolean;
     enableProm: boolean;
     autostart: boolean;
+    agentMode: "local" | "external";
     dirty: boolean;
   };
   cryptoMode: "export" | "import";

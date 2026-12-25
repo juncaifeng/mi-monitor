@@ -111,7 +111,7 @@ impl AliyunClient {
     }
 
     /// RPC-style signed GET (ARMS / CMS OpenAPI).
-    async fn rpc(
+    pub async fn rpc(
         &self,
         host: &str,
         action: &str,
@@ -552,6 +552,51 @@ impl AliyunClient {
             .map(|arr| arr.iter().filter_map(|r| r.as_object().cloned()).collect())
             .unwrap_or_default())
     }
+    /// SLS GetLogs against an arbitrary business logstore (used by Agent logs_around).
+    pub async fn sls_logs(
+        &self,
+        project: &str,
+        logstore: &str,
+        region: &str,
+        from: i64,
+        to: i64,
+        query: &str,
+        line: u32,
+        offset: u32,
+    ) -> Result<Value, String> {
+        let host = format!("{project}.{region}.log.aliyuncs.com");
+        let body = serde_json::json!({
+            "from": from,
+            "to": to,
+            "query": query,
+            "line": line,
+            "offset": offset,
+            "reverse": true
+        });
+        self.sls(
+            &host,
+            "POST",
+            &format!("/logstores/{logstore}/logs"),
+            Some(body),
+        )
+        .await
+    }
+
+    /// SLS ListAlerts (GET /alerts with query string included in ROA signature).
+    pub async fn sls_list_alerts_api(
+        &self,
+        project: &str,
+        region: &str,
+        alert_name: Option<&str>,
+    ) -> Result<Value, String> {
+        let host = format!("{project}.{region}.log.aliyuncs.com");
+        let mut resource = String::from("/alerts?offset=0&size=50");
+        if let Some(n) = alert_name.filter(|s| !s.is_empty()) {
+            resource.push_str(&format!("&alertName={}", pct(n)));
+        }
+        self.sls(&host, "GET", &resource, None).await
+    }
+
     /// Get an ARMS Prometheus API token (used as a Bearer token).
     pub async fn prom_token(&self, region: &str) -> Result<String, String> {
         let mut params = BTreeMap::new();

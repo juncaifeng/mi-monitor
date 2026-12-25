@@ -13,12 +13,13 @@ import {
   esc,
   clamp,
 } from "./model";
+import { friendlyAgentError, type AgentOpts } from "./agent-api";
 import {
-  agentApi,
-  friendlyAgentError,
-  streamJob,
-  type AgentOpts,
-} from "./agent-api";
+  routedAgentApi as agentApi,
+  routedStreamJob as streamJob,
+  setLocalAgentMode,
+  isLocalAgentMode,
+} from "./agent-router";
 import { appTemplate } from "./template";
 import type { WbState } from "./state";
 import type { ChatMsg, ViewName, WbAlert, WorkbenchIntent, AlertItem } from "./types";
@@ -179,7 +180,7 @@ const state: WbState = {
   },
   settingsDraft: {
     enableArms: true, enableCms: true, enableSls: true, enableProm: true,
-    autostart: false, dirty: false,
+    autostart: false, agentMode: "external", dirty: false,
   },
   cryptoMode: "export",
   importBytes: null,
@@ -292,6 +293,32 @@ function switchView(v: ViewName): void {
 // ── Agent connectivity & sessions ────────────────────────────────────────────
 async function checkAgent(silent = true, override?: Partial<AgentOpts>): Promise<boolean> {
   const opts = agentOpts(override);
+  if (isLocalAgentMode()) {
+    try {
+      await agentApi.health(opts);
+      const s = await agentApi.settings(opts);
+      state.agent.online = true;
+      state.agent.checked = true;
+      state.agent.provider = String(s.provider || "local-rust");
+      state.agent.model = String(s.model || "local");
+      state.agent.contextLimit = Number(s.context_window || state.config?.llm_context_window || 131072);
+      agentApi.skills(opts).then((sk) => {
+        state.agent.skills = sk;
+        if (state.view === "agent") { renderSkillChips(state); renderPicker(state); }
+      }).catch(() => {});
+      refreshSessionList().catch(() => {});
+      updateAgentConnUI(state);
+      if (state.view === "agent") renderConvOnly(state);
+      if (!silent) toast(s.api_key_set === false ? "内置 Agent 已就绪，但还没填写模型 API Key，请在下方补充后保存" : "本机内置 Rust Agent 已就绪（无需外部服务）");
+      return true;
+    } catch (e) {
+      state.agent.online = false;
+      state.agent.checked = true;
+      updateAgentConnUI(state);
+      if (!silent) toast("内置 Agent 初始化失败：" + String(e));
+      return false;
+    }
+  }
   const t0 = performance.now();
   try {
     await agentApi.health(opts);
@@ -779,15 +806,32 @@ async function saveSettingsFromForm(onlyAgent = false): Promise<boolean> {
   const tokInput = ($("agent-tok") as HTMLInputElement).value.trim();
   if (tokInput) next.agent_token = tokInput;
 
+  const prevMode = cfg.agent_mode === "local" ? "local" : "external";
+  next.agent_mode = state.settingsDraft.agentMode;
+  next.llm_base_url = ($("llm-base-url") as HTMLInputElement).value.trim() || "https://opencode.ai/inference/go/openai/v1";
+  next.llm_model = ($("llm-model") as HTMLInputElement).value.trim() || "deepseek-v4.1-flash";
+  next.llm_context_window = clamp(parseInt(($("llm-context-window") as HTMLInputElement).value || "131072", 10) || 131072, 8192, 2000000);
+  const llmKeyVal = ($("llm-api-key") as HTMLInputElement).value.trim();
+  if (llmKeyVal) next.llm_api_key = llmKeyVal;
+
   try {
     if (isTauri) {
       await invoke("save_config", { config: next });
     }
     state.config = next;
     state.settingsDraft.dirty = false;
+    setLocalAgentMode(next.agent_mode === "local");
+    if (prevMode !== next.agent_mode) {
+      state.agent.activeId = null;
+      state.agent.messagesCache = {};
+      state.agent.draftMessages = [];
+      state.agent.summaries = [];
+      state.agent.contextTokens = 0;
+    }
     populateSettings(state);
-    if (!onlyAgent) toast("设置已保存，下一轮轮询生效");
+    if (!onlyAgent) toast(next.agent_mode === "local" ? "设置已保存（当前使用本机内置 Rust Agent）" : "设置已保存，下一轮轮询生效");
     renderSidebarMeta();
+    checkAgent(true).catch(() => {});
     return true;
   } catch (e) {
     toast("保存设置失败：" + String(e));
@@ -861,6 +905,7 @@ async function confirmCryptoDialog(): Promise<void> {
       const bytes = cryptoPendingBytes || state.importBytes || [];
       await invoke("import_config_encrypted", { bytes, passphrase: pass });
       state.config = await invoke<AppConfig>("get_config");
+      setLocalAgentMode(state.config.agent_mode === "local");
       populateSettings(state);
       renderSettingsView(state, nowSec());
       toast("配置已导入，下一轮轮询生效");
@@ -1269,6 +1314,20 @@ function bindEvents(): void {
     }
     if (ds.action === "run-obs") { runObservability(); return; }
 
+    if (ds.amode) {
+      state.settingsDraft.agentMode = ds.amode === "local" ? "local" : "external";
+      state.settingsDraft.dirty = true;
+      syncSwitches(state);
+      return;
+    }
+    if (id === "test-local-agent-btn") {
+      const btn = idEl as HTMLButtonElement;
+      btn.disabled = true;
+      saveSettingsFromForm(true)
+        .then((ok) => ok ? checkAgent(false) : false)
+        .finally(() => { btn.disabled = false; });
+      return;
+    }
     if (ds.esw) {
       if (ds.esw === "arms") state.settingsDraft.enableArms = !state.settingsDraft.enableArms;
       if (ds.esw === "cms") state.settingsDraft.enableCms = !state.settingsDraft.enableCms;
@@ -1424,6 +1483,7 @@ async function boot(): Promise<void> {
         invoke<AppConfig>("get_config"),
       ]);
       state.config = cfg;
+      setLocalAgentMode(cfg.agent_mode === "local");
       if (dash) ingestDashboard(dash, true);
       renderSidebarMeta();
       await listen<Dashboard>("dashboard-update", (ev) => ingestDashboard(ev.payload));

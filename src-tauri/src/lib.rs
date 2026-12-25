@@ -1,3 +1,4 @@
+mod agent;
 mod aliyun;
 mod config;
 mod crypto;
@@ -487,7 +488,19 @@ pub fn run() {
             hide_chat,
             open_workbench,
             get_workbench_intent,
-            refresh_dashboard
+            refresh_dashboard,
+            agent::local_agent_health,
+            agent::local_agent_settings,
+            agent::local_agent_skills,
+            agent::local_agent_sessions,
+            agent::local_agent_session,
+            agent::local_agent_rename_session,
+            agent::local_agent_delete_session,
+            agent::local_agent_chat,
+            agent::local_agent_job_events,
+            agent::local_agent_cancel,
+            agent::local_agent_compact,
+            agent::local_agent_observability
         ])
         .setup(|app| {
             let cfg = config::load(app.handle());

@@ -114,6 +114,12 @@ export interface AppConfig {
   autostart: boolean;
   thresholds: ThresholdRule[];
   window_pos: [number, number] | null;
+  agent_mode?: string;
+  llm_base_url?: string;
+  llm_model?: string;
+  llm_api_key?: string;
+  llm_context_window?: number;
+  agent_max_steps?: number;
 }
 
 export const METRIC_LABELS: Record<string, string> = {

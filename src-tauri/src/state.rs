@@ -21,6 +21,8 @@ pub struct AppState {
     pub workbench_intent: Mutex<WorkbenchIntent>,
     /// guards against overlapping manual dashboard refreshes
     pub refreshing: AtomicBool,
+    /// in-memory jobs for the built-in Rust agent (event log + cancellation token)
+    pub agent_jobs: crate::agent::JobsMap,
 }
 
 impl AppState {
@@ -39,6 +41,7 @@ impl AppState {
             prom_token: RwLock::new(None),
             workbench_intent: Mutex::new(WorkbenchIntent::default()),
             refreshing: AtomicBool::new(false),
+            agent_jobs: crate::agent::default_jobs_map(),
         }
     }
 }
