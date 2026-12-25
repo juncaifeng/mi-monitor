@@ -554,53 +554,61 @@ async fn run_tool_inner(
                     client.rpc(&format!("metrics.{region}.aliyuncs.com"), "DescribeMetricRuleList", "2019-01-01", params).await
                 }
                 "sls" => {
-                    // Mirror mi-alert alert_rule: use SLS GetAlert GET /alerts/{alert_name}
+                    // Verified live: SLS rules live in the business project; GetAlert key is rule name ID (alert-xxx).
                     let mut project_opt = s(args, "project").map(String::from);
-                    let mut rule_name = name_opt.map(String::from);
+                    let mut reg_opt = region.clone();
+                    let mut rule_key: Option<String> = None;
                     if let Some(aid) = s(args, "alert_id").or_else(|| s(args, "id")) {
                         if let Ok(detail) = alert_detail_internal(client, &region, aid).await {
                             if project_opt.is_none() {
                                 project_opt = detail.pointer("/raw/project").and_then(|v| v.as_str()).map(String::from);
                             }
-                            if rule_name.is_none() {
-                                rule_name = detail.pointer("/raw/alert_name").and_then(|v| v.as_str()).map(String::from);
+                            if let Some(r) = detail.pointer("/raw/region").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                                reg_opt = r.to_string();
                             }
+                            rule_key = detail.pointer("/raw/alert_id").and_then(|v| v.as_str()).filter(|s| s.starts_with("alert-")).map(String::from);
                         }
                     }
-                    if rule_name.is_none() {
-                        // Resolve rule name by searching recent SLS alerts with the name keyword
-                        if let Some(kw) = name_opt {
-                            let list = search_alerts_internal(client, &region, now - 86400, now, "sls", Some(kw), None, None, None, 10, 1).await.unwrap_or_default();
-                            if let Some(first) = list.first() {
-                                rule_name = first.pointer("/raw/alert_name").and_then(|v| v.as_str()).map(String::from);
-                                if project_opt.is_none() {
-                                    project_opt = first.pointer("/raw/project").and_then(|v| v.as_str()).map(String::from);
+                    let proj = match project_opt {
+                        Some(p) => p,
+                        None => {
+                            let kw = name_opt.unwrap_or("");
+                            let list = search_alerts_internal(client, &region, now - 86400, now, "sls", if kw.is_empty() { None } else { Some(kw) }, None, None, None, 20, 1).await.unwrap_or_default();
+                            let mut found_p = None;
+                            for it in &list {
+                                if found_p.is_none() {
+                                    found_p = it.pointer("/raw/project").and_then(|v| v.as_str()).map(String::from);
+                                }
+                                if rule_key.is_none() {
+                                    if let Some(rid) = it.pointer("/raw/alert_id").and_then(|v| v.as_str()).filter(|s| s.starts_with("alert-")) {
+                                        let disp = it.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                                        if kw.is_empty() || disp.contains(kw) {
+                                            rule_key = Some(rid.to_string());
+                                        }
+                                    }
                                 }
                             }
+                            found_p.ok_or("未找到规则所在的业务 project：请传 project 或 alert_id")?
                         }
+                    };
+                    let host = format!("{proj}.{reg_opt}.log.aliyuncs.com");
+                    if let Some(rk) = rule_key {
+                        return client.sls_resource(&host, "GET", &format!("/alerts/{rk}")).await
+                            .map(|data| json!({"project": proj, "region": reg_opt, "rule_key": rk, "rule": data}));
                     }
-                    let rule = rule_name.ok_or("SLS 规则查询需要 --name（规则名）或 alert_id（自动解析）")?;
-                    // Try candidate projects: business log project + SLS alert-center project
-                    let mut candidates: Vec<(String, String)> = Vec::new();
-                    if let Some(p) = project_opt { candidates.push((p, region.clone())); }
-                    if let Ok((center_proj, center_reg)) = super::search::find_sls_alert_project(client, &region).await {
-                        if !candidates.iter().any(|(p, _)| *p == center_proj) {
-                            candidates.push((center_proj, center_reg));
-                        }
+                    let list = client.sls_resource(&host, "GET", "/alerts?offset=0&size=100").await?;
+                    let kw = name_opt.unwrap_or("").to_lowercase();
+                    if kw.is_empty() {
+                        return Ok(json!({"project": proj, "region": reg_opt, "total": list.get("total").cloned().unwrap_or(Value::Null), "rules": list.get("results").cloned().unwrap_or(Value::Array(vec![]))}));
                     }
-                    if candidates.is_empty() {
-                        candidates.push((rule.clone(), region.clone()));
-                    }
-                    let mut last_err = String::from("未找到规则");
-                    for (proj, reg) in candidates {
-                        match client.sls_get_alert_api(&proj, &reg, &rule).await {
-                            Ok(data) => return Ok(json!({"project": proj, "region": reg, "rule_name": rule, "rule": data})),
-                            Err(e) => last_err = e,
-                        }
-                    }
-                    Err(format!("GetAlert 查询规则 {rule} 失败：{last_err}（可通过 alert_detail 的 raw 查看上报上下文）"))
+                    let results = list.get("results").and_then(|r| r.as_array()).cloned().unwrap_or_default();
+                    let matched: Vec<Value> = results.into_iter().filter(|r| {
+                        let dn = r.get("displayName").and_then(|v| v.as_str()).unwrap_or("");
+                        let rn = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        dn.to_lowercase().contains(&kw) || rn.to_lowercase().contains(&kw)
+                    }).collect();
+                    Ok(json!({"project": proj, "region": reg_opt, "keyword": name_opt.unwrap_or(""), "matched_count": matched.len(), "rules": matched}))
                 }
-                other => Err(format!("未知 source: {other}")),
             }
         }
         "metrics_around" => {

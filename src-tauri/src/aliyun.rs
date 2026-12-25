@@ -600,30 +600,6 @@ impl AliyunClient {
         self.sls(host, method, resource, None).await
     }
 
-    /// SLS GetAlert (GET /alerts/{alert_name} pure path signature, same as mi-alert sls_get_alert).
-    pub async fn sls_get_alert_api(
-        &self,
-        project: &str,
-        region: &str,
-        alert_name: &str,
-    ) -> Result<Value, String> {
-        let host = format!("{project}.{region}.log.aliyuncs.com");
-        let resource = format!("/alerts/{}", pct(alert_name));
-        self.sls(&host, "GET", &resource, None).await
-    }
-
-    /// SLS ListAlerts (GET /alerts with query string included in ROA signature).
-    pub async fn sls_list_alerts_api(
-        &self,
-        project: &str,
-        region: &str,
-        alert_name: Option<&str>,
-    ) -> Result<Value, String> {
-        let _ = alert_name;
-        let host = format!("{project}.{region}.log.aliyuncs.com");
-        self.sls_inner(&host, "GET", "/alerts", "/alerts?offset=0&size=100", None).await
-    }
-
     /// Get an ARMS Prometheus API token (used as a Bearer token).
     pub async fn prom_token(&self, region: &str) -> Result<String, String> {
         let mut params = BTreeMap::new();
