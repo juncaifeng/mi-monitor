@@ -595,6 +595,18 @@ impl AliyunClient {
         .await
     }
 
+    /// SLS GetAlert (GET /alerts/{alert_name} pure path signature, same as mi-alert sls_get_alert).
+    pub async fn sls_get_alert_api(
+        &self,
+        project: &str,
+        region: &str,
+        alert_name: &str,
+    ) -> Result<Value, String> {
+        let host = format!("{project}.{region}.log.aliyuncs.com");
+        let resource = format!("/alerts/{}", pct(alert_name));
+        self.sls(&host, "GET", &resource, None).await
+    }
+
     /// SLS ListAlerts (GET /alerts with query string included in ROA signature).
     pub async fn sls_list_alerts_api(
         &self,
