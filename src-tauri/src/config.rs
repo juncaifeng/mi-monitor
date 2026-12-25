@@ -70,6 +70,43 @@ pub struct AppConfig {
     pub autostart: bool,
     pub thresholds: Vec<ThresholdRule>,
     pub window_pos: Option<(i32, i32)>,
+    /// Agent mode: "external" (Python agent-service over HTTP) or "local" (built-in Rust agent).
+    #[serde(default = "default_agent_mode")]
+    pub agent_mode: String,
+    #[serde(default = "default_llm_base_url")]
+    pub llm_base_url: String,
+    #[serde(default = "default_llm_model")]
+    pub llm_model: String,
+    #[serde(default)]
+    pub llm_api_key: String,
+    #[serde(default = "default_llm_context_window")]
+    pub llm_context_window: u32,
+    #[serde(default = "default_agent_max_steps")]
+    pub agent_max_steps: u32,
+}
+
+pub fn default_agent_mode() -> String {
+    if cfg!(target_os = "android") {
+        "local".to_string()
+    } else {
+        "external".to_string()
+    }
+}
+
+pub fn default_llm_base_url() -> String {
+    "https://opencode.ai/inference/go/openai/v1".to_string()
+}
+
+pub fn default_llm_model() -> String {
+    "deepseek-v4.1-flash".to_string()
+}
+
+pub fn default_llm_context_window() -> u32 {
+    131072
+}
+
+pub fn default_agent_max_steps() -> u32 {
+    20
 }
 
 impl Default for AppConfig {
@@ -121,6 +158,12 @@ impl Default for AppConfig {
                 ThresholdRule::new("mq-backlog", "MQ 积压数", "mq_backlog", "gte", 100, 0, 30),
             ],
             window_pos: None,
+            agent_mode: default_agent_mode(),
+            llm_base_url: default_llm_base_url(),
+            llm_model: default_llm_model(),
+            llm_api_key: String::new(),
+            llm_context_window: default_llm_context_window(),
+            agent_max_steps: default_agent_max_steps(),
         }
     }
 }

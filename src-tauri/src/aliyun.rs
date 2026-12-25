@@ -111,7 +111,7 @@ impl AliyunClient {
     }
 
     /// RPC-style signed GET (ARMS / CMS OpenAPI).
-    async fn rpc(
+    pub async fn rpc(
         &self,
         host: &str,
         action: &str,
@@ -173,6 +173,19 @@ impl AliyunClient {
         resource: &str,
         body: Option<Value>,
     ) -> Result<Value, String> {
+        self.sls_inner(host, method, resource, resource, body).await
+    }
+
+    /// SLS ROA request separating the signature resource path from the full request path+query
+    /// (non-subresource query params like offset/size must be in URL but NOT in signature).
+    async fn sls_inner(
+        &self,
+        host: &str,
+        method: &str,
+        resource: &str,
+        url_path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
         let body_str = body
             .as_ref()
             .map(|b| serde_json::to_string(b).unwrap_or_default())
@@ -201,7 +214,7 @@ impl AliyunClient {
         );
         let signature = hmac_sha1_b64(&self.sk, &string_to_sign);
 
-        let url = format!("https://{}{}", host, resource);
+        let url = format!("https://{}{}", host, url_path);
         let req_method = if method == "POST" {
             reqwest::Method::POST
         } else {
@@ -552,6 +565,41 @@ impl AliyunClient {
             .map(|arr| arr.iter().filter_map(|r| r.as_object().cloned()).collect())
             .unwrap_or_default())
     }
+    /// SLS GetLogs against an arbitrary business logstore (used by Agent logs_around).
+    pub async fn sls_logs(
+        &self,
+        project: &str,
+        logstore: &str,
+        region: &str,
+        from: i64,
+        to: i64,
+        query: &str,
+        line: u32,
+        offset: u32,
+    ) -> Result<Value, String> {
+        let host = format!("{project}.{region}.log.aliyuncs.com");
+        let body = serde_json::json!({
+            "from": from,
+            "to": to,
+            "query": query,
+            "line": line,
+            "offset": offset,
+            "reverse": true
+        });
+        self.sls(
+            &host,
+            "POST",
+            &format!("/logstores/{logstore}/logs"),
+            Some(body),
+        )
+        .await
+    }
+
+    /// Generic SLS ROA call with explicit resource (resource path may include query for signing).
+    pub async fn sls_resource(&self, host: &str, method: &str, resource: &str) -> Result<Value, String> {
+        self.sls(host, method, resource, None).await
+    }
+
     /// Get an ARMS Prometheus API token (used as a Bearer token).
     pub async fn prom_token(&self, region: &str) -> Result<String, String> {
         let mut params = BTreeMap::new();
