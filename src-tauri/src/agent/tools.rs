@@ -647,7 +647,7 @@ async fn run_tool_inner(
             let allowlist = std::env::var("MI_AGENT_LOG_PROJECT_ALLOWLIST").unwrap_or_default();
             let mut project = s(args, "project").map(String::from);
             let mut logstore = s(args, "logstore").map(String::from);
-            let mut query = s(args, "query").unwrap_or("*").to_string();
+            let query = s(args, "query").unwrap_or("*").to_string();
             let mut reg = region.clone();
 
             if let Some(id) = s(args, "alert_id") {

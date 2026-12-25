@@ -365,12 +365,17 @@ pub async fn search_alerts_internal(
 
 fn alert_window_for_id(id: &str, now: i64) -> Result<(&'static str, i64, i64, String), String> {
     if let Some(rest) = id.strip_prefix("arms:") {
-        // arms:{name}:{YYYY-MM-DD HH:mm:ss}:{sev}
-        let parts: Vec<&str> = rest.rsplitn(3, ':').collect();
-        if parts.len() == 3 {
-            let name = parts[2];
-            let ts = parse_time_sec(parts[1], now - 3600).unwrap_or(now - 3600);
-            return Ok(("arms", ts - 7200, ts + 7200, name.to_string()));
+        // arms:{name}:{YYYY-MM-DD HH:mm:ss}:{sev} — extract trailing 19-char timestamp before :sev
+        if let Some(sp) = rest.rfind(':') {
+            let before = &rest[..sp];
+            let bchars: Vec<char> = before.chars().collect();
+            if bchars.len() >= 20 {
+                let start_str: String = bchars[bchars.len() - 19..].iter().collect();
+                let name: String = bchars[..bchars.len() - 20].iter().collect();
+                if let Ok(ts) = parse_time_sec(&start_str, now - 3600) {
+                    return Ok(("arms", ts - 7200, ts + 7200, name));
+                }
+            }
         }
         return Ok(("arms", now - 86400, now, rest.to_string()));
     }
