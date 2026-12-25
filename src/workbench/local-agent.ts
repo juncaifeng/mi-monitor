@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { AgentOpts } from "./agent-api";
 import type { SkillItem } from "./types";
 import type { SessionDetailDto, SessionSummaryDto } from "./agent-api";
@@ -62,46 +63,91 @@ export async function localStreamJob(
   onEvent: (event: Record<string, any>) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  let afterSeq = 0;
-  const sleep = (ms: number) =>
-    new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, ms);
-      if (signal) {
-        signal.addEventListener(
-          "abort",
-          () => {
-            clearTimeout(t);
-            reject(new DOMException("Aborted", "AbortError"));
-          },
-          { once: true },
-        );
-      }
-    });
+  return new Promise<void>((resolve, reject) => {
+    const buffer = new Map<number, Record<string, any>>();
+    let processedSeq = 0;
+    let finished = false;
+    let unlisten: (() => void) | null = null;
+    let syncTimer: ReturnType<typeof setInterval> | null = null;
+    let syncInFlight = false;
 
-  while (true) {
-    if (signal?.aborted) {
+    const cleanup = () => {
+      if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+      if (unlisten) { unlisten(); unlisten = null; }
+      signal?.removeEventListener("abort", onAbort);
+    };
+
+    const onAbort = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
       invoke("local_agent_cancel", { job_id: jobId }).catch(() => {});
-      throw new DOMException("Aborted", "AbortError");
-    }
-    const r = await invoke<{ events: Array<Record<string, any>>; done: boolean; next_seq: number }>(
-      "local_agent_job_events",
-      { job_id: jobId, after_seq: afterSeq },
-    );
-    let sawEnd = false;
-    for (const ev of r.events || []) {
-      if (signal?.aborted) {
-        invoke("local_agent_cancel", { job_id: jobId }).catch(() => {});
-        throw new DOMException("Aborted", "AbortError");
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    const drain = () => {
+      while (!finished && buffer.has(processedSeq)) {
+        const ev = buffer.get(processedSeq)!;
+        buffer.delete(processedSeq);
+        processedSeq += 1;
+        onEvent(ev);
+        if (ev.type === "end") {
+          finished = true;
+          cleanup();
+          resolve();
+          return;
+        }
       }
-      onEvent(ev);
-      if (ev.type === "end") sawEnd = true;
-    }
-    afterSeq = r.next_seq ?? afterSeq + (r.events?.length || 0);
-    if (sawEnd) return;
-    if (r.done) {
-      onEvent({ type: "end" });
-      return;
-    }
-    await sleep(120);
-  }
+    };
+
+    const pullMissing = async () => {
+      if (finished || syncInFlight) return;
+      syncInFlight = true;
+      try {
+        const r = await invoke<{ events: Array<Record<string, any>>; done: boolean; next_seq: number }>(
+          "local_agent_job_events",
+          { job_id: jobId, after_seq: processedSeq },
+        );
+        for (const ev of r.events || []) {
+          const seq = typeof ev.seq === "number" ? ev.seq : processedSeq;
+          if (seq >= processedSeq && !buffer.has(seq)) buffer.set(seq, ev);
+        }
+        drain();
+        if (!finished && r.done) {
+          finished = true;
+          cleanup();
+          onEvent({ type: "end" });
+          resolve();
+        }
+      } catch {
+        // Transient IPC pull errors ignored; listen channel remains active
+      } finally {
+        syncInFlight = false;
+      }
+    };
+
+    listen<Record<string, any>>("local-agent-event", (event) => {
+      const payload = event.payload;
+      if (!payload || payload.job_id !== jobId || finished) return;
+      const seq = payload.seq;
+      if (typeof seq === "number") {
+        if (seq >= processedSeq && !buffer.has(seq)) buffer.set(seq, payload);
+        drain();
+      } else {
+        onEvent(payload);
+      }
+    }).then((un) => {
+      if (finished) { un(); return; }
+      unlisten = un;
+      pullMissing().then(() => {
+        if (!finished) syncTimer = setInterval(pullMissing, 600);
+      });
+    }).catch((err) => {
+      finished = true;
+      cleanup();
+      reject(err);
+    });
+  });
 }
