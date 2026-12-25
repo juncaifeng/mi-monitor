@@ -609,6 +609,7 @@ async fn run_tool_inner(
                     }).collect();
                     Ok(json!({"project": proj, "region": reg_opt, "keyword": name_opt.unwrap_or(""), "matched_count": matched.len(), "rules": matched}))
                 }
+                "other" => Err(format!("未知 source: {other}")),
             }
         }
         "metrics_around" => {
