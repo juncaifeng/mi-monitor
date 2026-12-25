@@ -15,6 +15,7 @@ use crate::state::AppState;
 use session::{list_sessions, load_session, new_id, now_ts, save_session, session_tokens, Session, StoredMessage};
 
 pub struct JobSlot {
+    pub job_id: String,
     pub session_id: String,
     pub events: Mutex<Vec<Value>>,
     pub done: AtomicBool,
@@ -164,6 +165,7 @@ pub async fn local_agent_chat(
     let job_id = new_id("job");
     let sid = sess.id.clone();
     let slot = Arc::new(JobSlot {
+        job_id: job_id.clone(),
         session_id: sid.clone(),
         events: Mutex::new(Vec::new()),
         done: AtomicBool::new(false),
