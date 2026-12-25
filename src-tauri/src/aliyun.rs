@@ -595,6 +595,11 @@ impl AliyunClient {
         .await
     }
 
+    /// Generic SLS ROA call with explicit resource (resource path may include query for signing).
+    pub async fn sls_resource(&self, host: &str, method: &str, resource: &str) -> Result<Value, String> {
+        self.sls(host, method, resource, None).await
+    }
+
     /// SLS GetAlert (GET /alerts/{alert_name} pure path signature, same as mi-alert sls_get_alert).
     pub async fn sls_get_alert_api(
         &self,
