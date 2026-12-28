@@ -187,6 +187,21 @@ pub fn tool_definitions() -> Value {
         ),
     ];
     defs.extend(super::openapi::tool_definitions(tool));
+    defs.push(tool(
+        "list_runbooks",
+        "查看当前支持的一键运维 Runbook（固定代码流程：如 K8s Deployment 扩容、容器白名单磁盘清理）的参数定义、风险等级以及当前 Agent 自动执行授权状态。",
+        json!({}),
+        &[],
+    ));
+    defs.push(tool(
+        "execute_runbook",
+        "调用固定流程的运维 Runbook（只允许 list_runbooks 中列出的 Runbook ID 与参数）。安全模型：若用户已开启自动授权且 Runbook ID 与目标均在白名单内且通过代码硬护栏（只扩不减、增幅/总副本上限、冷却间隔、磁盘水位与文件数上限），则直接执行固定流程并返回结果；若未授权或超出范围，则不执行任何云端写操作，自动完成只读预检并将建议参数推送给前端弹出人工确认卡片。切勿尝试绕过限制。",
+        json!({
+            "runbook_id": {"type": "string", "description": "Runbook ID：k8s.scale_deployment（Deployment 扩副本）或 k8s.clean_container_disk（容器白名单磁盘清理）"},
+            "params": {"type": "object", "description": "Runbook 参数对象：扩容需 cluster_id/namespace/deployment/target_replicas；磁盘清理需 cluster_id/namespace/deployment(或pod)/rule（rule 为 varlog_older_7d、varlog_older_1d、tmp_older_7d 之一）"}
+        }),
+        &["runbook_id", "params"],
+    ));
     Value::Array(defs)
 }
 
@@ -219,7 +234,7 @@ pub fn build_system_prompt(skill_ids: &[String]) -> String {
          2. 区分 SLS 规则执行报错（status=error / ERR）与真实业务告警（firing/active）。\n\
          3. 告警列表已去重；分析某条告警时优先用 search_alerts / alert_detail 找到其 ID，再调用 metrics_around、related_alerts、alert_history 等工具深挖。\n\
          4. 先查 memory_search 看是否有同类历史结论，避免重复调查。\n\
-         5. 所有工具均为只读云查询（memory_add 仅写本机笔记文件），不会修改任何云端资源。\n\
+         5. 除固定运维 Runbook 外，所有云查询工具均为只读（memory_add 仅写本机笔记文件）。\n\n6. 运维操作规则（用户明确要求扩容服务、调整 Deployment 副本数或清理容器磁盘时）：先调用 list_runbooks 查看支持的动作与当前自动授权状态，然后调用 execute_runbook 传入规范参数（cluster_id 可通过 get_api_schema/call_aliyun_api 查 ACK 列表或参考预检提示获取；若 execute_runbook 返回 needs_manual_confirmation=true，说明未获自动授权，此时已经自动完成只读预检并推送确认卡片给用户，你只需向用户说明预检结论并请用户在弹出的卡片中确认执行）。绝不尝试使用 call_aliyun_api 或其他方式绕过 Runbook 执行写操作或删除操作。\n\
          6. 最终回答使用结构清晰的中文 Markdown（结论先行、关键证据、处置建议），数字与实例 ID 必须准确。",
     );
     for sid in skill_ids {
@@ -403,19 +418,21 @@ async fn cms_metric_series(
 }
 
 pub async fn execute_tool(
+    app: &tauri::AppHandle,
     data_dir: &Path,
     client: &AliyunClient,
     cfg: &AppConfig,
     name: &str,
     args: &Value,
 ) -> (bool, String) {
-    match run_tool_inner(data_dir, client, cfg, name, args).await {
+    match run_tool_inner(app, data_dir, client, cfg, name, args).await {
         Ok(v) => (true, truncate_tool(serde_json::to_string(&v).unwrap_or_else(|_| "{}".into()))),
         Err(e) => (false, json!({"error": e}).to_string()),
     }
 }
 
 async fn run_tool_inner(
+    app: &tauri::AppHandle,
     data_dir: &Path,
     client: &AliyunClient,
     cfg: &AppConfig,
@@ -881,6 +898,9 @@ async fn run_tool_inner(
         }
         "search_api_meta" | "get_api_schema" | "call_aliyun_api" => {
             super::openapi::run_tool(client, cfg, name, args).await
+        }
+        "list_runbooks" | "execute_runbook" => {
+            crate::runbook_cmds::run_agent_tool(app, client, name, args).await
         }
         other => Err(format!("未知工具: {other}")),
     }

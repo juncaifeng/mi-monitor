@@ -511,8 +511,9 @@ pub async fn run_chat_job(app: AppHandle, job_id: String, session_id: String, sk
             push_event(Some(&app), &slot, json!({"type": "tool_call", "id": call.id, "name": call.name, "args": parsed_args}));
             let t0 = Instant::now();
             let cancel_child = slot.cancel.child_token();
-            let exec_fut = execute_tool(&data_dir, &aliyun, &cfg, &call.name, &parsed_args);
-            let timed_fut = tokio::time::timeout(std::time::Duration::from_secs(60), exec_fut);
+            let exec_fut = execute_tool(&app, &data_dir, &aliyun, &cfg, &call.name, &parsed_args);
+            let tool_timeout_secs: u64 = if call.name == "execute_runbook" { 150 } else { 60 };
+            let timed_fut = tokio::time::timeout(std::time::Duration::from_secs(tool_timeout_secs), exec_fut);
             let result = tokio::select! {
                 _ = cancel_child.cancelled() => (false, json!({"error": "工具执行已取消"}).to_string()),
                 r = timed_fut => r.unwrap_or_else(|_| (false, json!({"error": "工具执行超时（60s）"}).to_string())),

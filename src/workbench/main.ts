@@ -22,6 +22,7 @@ import {
 } from "./agent-router";
 import { appTemplate } from "./template";
 import { openQrExportModal, openQrImportModal } from "../lib/qr-transfer";
+import { registerOpsRunbooks, renderOpsView } from "./ops-runbooks";
 import type { WbState } from "./state";
 import type { ChatMsg, ViewName, WbAlert, WorkbenchIntent, AlertItem } from "./types";
 import type { SevGroup } from "./types";
@@ -258,13 +259,13 @@ function renderSidebarMeta(): void {
 
 // ── View switching ───────────────────────────────────────────────────────────
 const crumbMap: Record<ViewName, string> = {
-  overview: "运行大盘", alerts: "告警中心", agent: "Agent 助手", settings: "设置与通知",
+  overview: "运行大盘", alerts: "告警中心", agent: "Agent 助手", settings: "设置与通知", ops: "快捷运维",
 };
 
 function switchView(v: ViewName): void {
   if (!crumbMap[v]) return;
   state.view = v;
-  (["overview", "alerts", "agent", "settings"] as ViewName[]).forEach((k) => {
+  (["overview", "alerts", "agent", "settings", "ops"] as ViewName[]).forEach((k) => {
     $("view-" + k).hidden = k !== v;
   });
   document.querySelectorAll<HTMLElement>("[data-nav]").forEach((b) => {
@@ -288,6 +289,8 @@ function switchView(v: ViewName): void {
     renderAgentView(state);
     scrollConvBottom(true);
     if (!state.agent.checked) checkAgent(true);
+  } else if (v === "ops") {
+    renderOpsView();
   }
 }
 
@@ -1023,6 +1026,7 @@ function clearAllFilters(): void {
 }
 
 function bindEvents(): void {
+  registerOpsRunbooks({ isTauri, switchToOps: () => switchView("ops"), toast });
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement;
     if (!target) return;

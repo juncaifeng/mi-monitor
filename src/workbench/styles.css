@@ -1042,3 +1042,58 @@ body.is-android-app .app {
   body.is-android-app .view-scroll { padding-bottom: 96px; }
   body.is-android-app .alerts-main { padding-bottom: 96px; }
 }
+
+/* ── Runbook quick operations view & dialog ── */
+.rb-auth-card { margin-bottom: 16px; }
+.rb-auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+.rb-num-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.rb-check { display: flex !important; flex-direction: row !important; align-items: center; justify-content: flex-start !important; gap: 8px; font-size: 12.5px; padding: 4px 0; cursor: pointer; width: 100%; }
+.rb-check input[type="checkbox"] { width: 15px !important; height: 15px !important; min-height: 0 !important; flex: none !important; margin: 0 !important; padding: 0 !important; }
+.rb-confirm-row input[type="checkbox"] { width: 15px !important; height: 15px !important; min-height: 0 !important; flex: none !important; }
+.rb-auth-summary { font-size: 12px; color: var(--ink-3); background: var(--surface-2); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); margin-top: 8px; line-height: 1.5; }
+.rb-section-title { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 6px 0 10px; }
+.rb-catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.rb-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.rb-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rb-card-top h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+.rb-card-desc { margin: 0; font-size: 12px; color: var(--ink-3); line-height: 1.6; }
+.rb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
+.rb-chip { font-size: 11px; background: var(--surface-3); color: var(--ink-2); padding: 2px 8px; border-radius: 6px; }
+.rb-card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.rb-risk-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(251, 191, 36, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.3); }
+.rb-risk-pill.high { background: rgba(248, 113, 113, 0.14); color: #f87171; border-color: rgba(248, 113, 113, 0.3); }
+.rb-dialog { width: min(680px, 96vw); max-width: 680px; }
+.rb-suggest-banner { background: rgba(94, 166, 255, 0.12); border: 1px solid rgba(94, 166, 255, 0.35); color: var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; margin-bottom: 10px; }
+.rb-dlg-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.rb-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.rb-fields .field-col:first-child { grid-column: 1 / -1; }
+.rb-precheck-box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-size: 12.5px; line-height: 1.55; }
+.rb-precheck-box.stale { opacity: 0.6; border-color: #fbbf24; }
+.rb-pre-summary { font-weight: 600; color: #4ade80; margin-bottom: 8px; }
+.rb-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; font-size: 12px; color: var(--ink-2); margin: 6px 0; }
+.rb-guard-line { margin-top: 8px; padding: 6px 8px; border-radius: 6px; font-size: 11.5px; }
+.rb-guard-line.ok { background: rgba(74, 222, 128, 0.1); color: #86efac; }
+.rb-guard-line.warn { background: rgba(251, 191, 36, 0.12); color: #fcd34d; }
+.rb-risk-note { margin-top: 6px; font-size: 11.5px; color: #fbbf24; }
+.rb-samples { margin-top: 8px; max-height: 110px; overflow-y: auto; background: var(--surface-2); border-radius: 6px; padding: 4px 8px; }
+.rb-sample-item { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--ink-3); padding: 2px 0; word-break: break-all; }
+.rb-precheck-err { color: var(--p1); line-height: 1.55; word-break: break-word; }
+.rb-confirm-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+.rb-exec-title { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.rb-exec-steps { max-height: 170px; overflow-y: auto; background: #0d0f14; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; }
+.rb-step-line { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; line-height: 1.45; }
+.rb-step-time { color: var(--ink-3); font-variant-numeric: tabular-nums; flex: none; font-family: ui-monospace, Consolas, monospace; }
+.rb-step-icon { flex: none; width: 14px; text-align: center; }
+.rb-step-icon.success { color: #4ade80; }
+.rb-step-icon.warning { color: #fbbf24; }
+.rb-step-icon.running { color: var(--accent); }
+.rb-step-msg { color: var(--ink-2); word-break: break-word; }
+.rb-exec-summary { margin-top: 8px; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; border-radius: 8px; }
+.rb-exec-summary.ok { background: rgba(74, 222, 128, 0.12); color: #4ade80; }
+.rb-exec-summary.err { background: rgba(248, 113, 113, 0.12); color: #f87171; }
+.rb-err { color: var(--p1); font-size: 12.5px; padding: 8px 0; }
+@media (max-width: 767px) {
+  .rb-auth-grid, .rb-fields { grid-template-columns: minmax(0, 1fr); }
+  .rb-num-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rb-catalog { grid-template-columns: minmax(0, 1fr); }
+}

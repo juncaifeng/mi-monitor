@@ -3,6 +3,8 @@ mod aliyun;
 mod config;
 mod crypto;
 mod qrshare;
+mod runbook_cmds;
+mod runbooks;
 mod model;
 mod poller;
 mod state;
@@ -690,6 +692,13 @@ pub fn run() {
             get_qr_lan_share_status,
             stop_qr_lan_share,
             import_qr_lan_url,
+            list_runbooks,
+            runbook_list_clusters,
+            runbook_precheck,
+            runbook_execute,
+            runbook_exec_status,
+            runbook_get_auth,
+            runbook_set_auth,
             show_panel,
             hide_panel,
             open_chat,

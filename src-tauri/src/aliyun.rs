@@ -3,7 +3,7 @@ use base64::Engine;
 use chrono::{Duration, FixedOffset, TimeZone, Utc};
 use hmac::{Hmac, Mac};
 use md5::{Digest, Md5};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha1::Sha1;
 use std::collections::{BTreeMap, HashMap};
 
@@ -198,6 +198,82 @@ impl AliyunClient {
             return Err(format!("{action} HTTP {}: {detail}", status.as_u16()));
         }
         serde_json::from_str(&text).map_err(|e| format!("{action} 响应解析失败: {e}"))
+    }
+
+    /// Standard Alibaba Cloud POP ROA signed GET (e.g. ACK cs product).
+    pub async fn roa_get(
+        &self,
+        host: &str,
+        path: &str,
+        query: &BTreeMap<String, String>,
+        version: &str,
+    ) -> Result<Value, String> {
+        if host.is_empty()
+            || !host.ends_with(".aliyuncs.com")
+            || host.contains("..")
+            || !host.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+        {
+            return Err(format!("ROA host 未通过安全校验: {host}"));
+        }
+        if !path.starts_with('/') || path.contains("..") || path.contains('\n') || path.contains(' ') {
+            return Err(format!("ROA path 不合法: {path}"));
+        }
+
+        let accept = "application/json";
+        let content_type = "application/json";
+        let date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+
+        let mut x_acs: BTreeMap<String, String> = BTreeMap::new();
+        x_acs.insert("x-acs-signature-method".into(), "HMAC-SHA1".into());
+        x_acs.insert("x-acs-signature-nonce".into(), uuid::Uuid::new_v4().simple().to_string());
+        x_acs.insert("x-acs-version".into(), version.to_string());
+        let canonical_headers: String = x_acs
+            .iter()
+            .map(|(k, v)| format!("{k}:{v}\n"))
+            .collect();
+
+        let mut cr = path.to_string();
+        let qs: String = query
+            .iter()
+            .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        if !qs.is_empty() {
+            cr.push('?');
+            cr.push_str(&qs);
+        }
+
+        let string_to_sign = format!(
+            "GET\n{accept}\n\n{content_type}\n{date}\n{canonical_headers}{cr}"
+        );
+        let signature = hmac_sha1_b64(&self.sk, &string_to_sign);
+
+        let url = if qs.is_empty() {
+            format!("https://{host}{path}")
+        } else {
+            format!("https://{host}{path}?{qs}")
+        };
+        let mut req = self
+            .http
+            .get(&url)
+            .header("Accept", accept)
+            .header("Content-Type", content_type)
+            .header("Date", &date)
+            .header("Authorization", format!("acs {}:{}", self.ak, signature));
+        for (k, v) in &x_acs {
+            req = req.header(k.as_str(), v.as_str());
+        }
+
+        let resp = req.send().await.map_err(|e| format!("ROA 请求失败: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("ROA HTTP {}: {}", status.as_u16(), truncate(&text, 240)));
+        }
+        match serde_json::from_str::<Value>(&text) {
+            Ok(v) => Ok(v),
+            Err(_) => Ok(json!({ "raw": text })),
+        }
     }
 
     /// SLS ROA-style signed request (project endpoint).

@@ -83,6 +83,30 @@ pub struct AppConfig {
     pub llm_context_window: u32,
     #[serde(default = "default_agent_max_steps")]
     pub agent_max_steps: u32,
+    /// Runbook auto-execution authorization for the built-in Agent (off by default).
+    #[serde(default)]
+    pub runbook_auto_enabled: bool,
+    /// Runbook IDs the agent is allowed to execute without manual confirmation.
+    #[serde(default)]
+    pub runbook_auto_ids: Vec<String>,
+    /// Target allowlist in "namespace/deployment" format (empty = allow none automatically).
+    #[serde(default)]
+    pub runbook_auto_targets: Vec<String>,
+    /// Unix timestamp when current auto-execution grant expires (0 = expired/none).
+    #[serde(default)]
+    pub runbook_auto_expire_at: i64,
+    /// Hard ceiling for auto-scaled replica count.
+    #[serde(default = "default_rb_max_replicas")]
+    pub runbook_scale_max_replicas: i64,
+    /// Max replica increase per single auto-scaling runbook execution.
+    #[serde(default = "default_rb_max_delta")]
+    pub runbook_scale_max_delta: i64,
+    /// Cooldown minutes between auto-scaling runs on the same deployment.
+    #[serde(default = "default_rb_cooldown")]
+    pub runbook_scale_cooldown_min: i64,
+    /// Auto mode only allows scale-up (never scale down). Always true for safety.
+    #[serde(default = "default_rb_deny_scale_down")]
+    pub runbook_scale_deny_scale_down: bool,
 }
 
 pub fn default_agent_mode() -> String {
@@ -108,6 +132,10 @@ pub fn default_llm_context_window() -> u32 {
 pub fn default_agent_max_steps() -> u32 {
     20
 }
+pub fn default_rb_max_replicas() -> i64 { 30 }
+pub fn default_rb_max_delta() -> i64 { 10 }
+pub fn default_rb_cooldown() -> i64 { 10 }
+pub fn default_rb_deny_scale_down() -> bool { true }
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -164,6 +192,14 @@ impl Default for AppConfig {
             llm_api_key: String::new(),
             llm_context_window: default_llm_context_window(),
             agent_max_steps: default_agent_max_steps(),
+            runbook_auto_enabled: false,
+            runbook_auto_ids: Vec::new(),
+            runbook_auto_targets: Vec::new(),
+            runbook_auto_expire_at: 0,
+            runbook_scale_max_replicas: default_rb_max_replicas(),
+            runbook_scale_max_delta: default_rb_max_delta(),
+            runbook_scale_cooldown_min: default_rb_cooldown(),
+            runbook_scale_deny_scale_down: true,
         }
     }
 }
