@@ -41,7 +41,7 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 }
 
 pub fn tool_definitions() -> Value {
-    Value::Array(vec![
+    let mut defs = vec![
         tool(
             "search_alerts",
             "跨 ARMS/CMS/SLS 搜索告警事件（默认排除 SLS inactive 评估）。返回去重后的告警列表（含 id/source/severity/status/title/instance/ts/detail）。",
@@ -185,7 +185,9 @@ pub fn tool_definitions() -> Value {
             }),
             &["title"],
         ),
-    ])
+    ];
+    defs.extend(super::openapi::tool_definitions(tool));
+    Value::Array(defs)
 }
 
 pub fn skills_list() -> Vec<Value> {
@@ -211,7 +213,7 @@ fn skill_guidance(id: &str) -> String {
 
 pub fn build_system_prompt(skill_ids: &[String]) -> String {
     let mut base = String::from(
-        "你是 mi-monitor 内置的阿里云告警调查助手。你可以直接调用只读工具查询阿里云 ARMS/CMS/SLS、RabbitMQ 指标与实例信息，也可以检索或写入本机复盘笔记库。\n\
+        "你是 mi-monitor 内置的阿里云告警调查助手。你可以直接调用只读工具查询阿里云 ARMS/CMS/SLS、RabbitMQ 指标与实例信息，也可以检索或写入本机复盘笔记库。\n\n当内置专用工具无法查询某类云资源详情（如 ECI 实例状态/事件、ECS 实例、RDS 实例详情、VPC/交换机/安全组、SLB/ALB 等）时，使用通用 OpenAPI 只读工具组合：先 search_api_meta 按关键词搜接口名，再 get_api_schema 查参数约束，最后用 call_aliyun_api 传精确参数调用（params 键支持 snake_case 或 PascalCase；repeatList 数组传对象数组）。\n\
          调查原则：\n\
          1. 只用工具返回的真实数据作答，绝不编造指标数值、实例 ID 或日志；证据不足时明确说明。\n\
          2. 区分 SLS 规则执行报错（status=error / ERR）与真实业务告警（firing/active）。\n\
@@ -876,6 +878,9 @@ async fn run_tool_inner(
         "memory_add" => {
             let dir = super::session::memory_dir(data_dir);
             memory_add_run(&dir, args)
+        }
+        "search_api_meta" | "get_api_schema" | "call_aliyun_api" => {
+            super::openapi::run_tool(client, cfg, name, args).await
         }
         other => Err(format!("未知工具: {other}")),
     }

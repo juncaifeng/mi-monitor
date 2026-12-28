@@ -1,4 +1,5 @@
 pub mod kernel;
+pub mod openapi;
 pub mod search;
 pub mod session;
 pub mod tools;

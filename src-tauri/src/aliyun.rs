@@ -116,8 +116,25 @@ impl AliyunClient {
         host: &str,
         action: &str,
         version: &str,
-        mut params: BTreeMap<String, String>,
+        params: BTreeMap<String, String>,
     ) -> Result<Value, String> {
+        self.rpc_method(host, action, version, params, "GET").await
+    }
+
+    /// RPC-style signed request supporting GET (query) and POST (form-urlencoded body).
+    /// Some Alibaba Cloud read-only actions (e.g. ECI DescribeContainerGroupStatus)
+    /// strictly reject GET with 403 UnsupportedHTTPMethod and require POST.
+    pub async fn rpc_method(
+        &self,
+        host: &str,
+        action: &str,
+        version: &str,
+        mut params: BTreeMap<String, String>,
+        method: &str,
+    ) -> Result<Value, String> {
+        let is_post = method.eq_ignore_ascii_case("POST");
+        let verb = if is_post { "POST" } else { "GET" };
+
         params.insert("AccessKeyId".into(), self.ak.clone());
         params.insert("Action".into(), action.into());
         params.insert("Format".into(), "JSON".into());
@@ -138,29 +155,47 @@ impl AliyunClient {
             .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
             .collect::<Vec<_>>()
             .join("&");
-        let string_to_sign = format!("GET&%2F&{}", pct(&canonical));
+        let string_to_sign = format!("{verb}&%2F&{}", pct(&canonical));
         let signature = hmac_sha1_b64(&format!("{}&", self.sk), &string_to_sign);
-        let url = format!(
-            "https://{}/?{}&Signature={}",
-            host,
-            canonical,
-            pct(&signature)
-        );
 
-        let resp = self
-            .http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| format!("{action} 请求失败: {e}"))?;
+        let resp = if is_post {
+            params.insert("Signature".into(), signature);
+            let form_body: String = params
+                .iter()
+                .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
+                .collect::<Vec<_>>()
+                .join("&");
+            self.http
+                .post(format!("https://{host}/"))
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    "application/x-www-form-urlencoded",
+                )
+                .body(form_body)
+                .send()
+                .await
+        } else {
+            let url = format!("https://{host}/?{canonical}&Signature={}", pct(&signature));
+            self.http.get(&url).send().await
+        }
+        .map_err(|e| format!("{action} 请求失败: {e}"))?;
+
         let status = resp.status();
         let text = resp.text().await.map_err(|e| e.to_string())?;
         if !status.is_success() {
-            return Err(format!(
-                "{action} HTTP {}: {}",
-                status.as_u16(),
-                truncate(&text, 200)
-            ));
+            let detail = match serde_json::from_str::<Value>(&text) {
+                Ok(v) => {
+                    let code = v.get("Code").and_then(|c| c.as_str()).unwrap_or("");
+                    let msg = v.get("Message").and_then(|m| m.as_str()).unwrap_or("");
+                    if !code.is_empty() || !msg.is_empty() {
+                        format!("Code={code} Message={msg}")
+                    } else {
+                        truncate(&text, 300)
+                    }
+                }
+                Err(_) => truncate(&text, 300),
+            };
+            return Err(format!("{action} HTTP {}: {detail}", status.as_u16()));
         }
         serde_json::from_str(&text).map_err(|e| format!("{action} 响应解析失败: {e}"))
     }
