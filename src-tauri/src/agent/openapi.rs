@@ -779,6 +779,61 @@ fn format_result_json(raw: &Value, max_items: usize, budget: usize, meta_extra: 
     })
 }
 
+/// Domain-level Chinese <-> English terminology aliases for searching OpenAPI action names.
+const DOMAIN_SYNONYMS: &[(&str, &[&str])] = &[
+    ("容器组", &["containergroup"]),
+    ("容器", &["container"]),
+    ("实例", &["instance", "containergroup"]),
+    ("交换机", &["vswitch"]),
+    ("安全组", &["securitygroup"]),
+    ("磁盘", &["disk"]),
+    ("云盘", &["disk"]),
+    ("快照", &["snapshot"]),
+    ("镜像", &["image"]),
+    ("负载均衡", &["loadbalancer"]),
+    ("数据库", &["database", "dbcluster", "dbinstance"]),
+    ("标签", &["tag"]),
+    ("指标", &["metric"]),
+    ("日志", &["log"]),
+    ("事件", &["event"]),
+    ("网络", &["network", "vpc"]),
+    ("网关", &["natgateway", "gateway"]),
+    ("弹性网卡", &["eni", "networkinterface"]),
+    ("带宽", &["bandwidth"]),
+];
+
+fn term_alternatives(term: &str) -> Vec<String> {
+    let mut out = vec![term.to_string()];
+    for (zh, ens) in DOMAIN_SYNONYMS {
+        if term == *zh {
+            for e in *ens {
+                out.push((*e).to_string());
+            }
+        }
+    }
+    out
+}
+
+fn match_score(action_l: &str, desc_compact: &str, pname_l: &str, term: &str) -> Option<usize> {
+    let alts = term_alternatives(term);
+    let mut best: Option<usize> = None;
+    for a in &alts {
+        let sc = if action_l.contains(a.as_str()) {
+            12
+        } else if desc_compact.contains(a.as_str()) {
+            6
+        } else if pname_l.contains(a.as_str()) {
+            1
+        } else {
+            0
+        };
+        if sc > 0 {
+            best = Some(best.map_or(sc, |b: usize| b.max(sc)));
+        }
+    }
+    best
+}
+
 pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
     let query = s(args, "query").unwrap_or("").trim().to_string();
     let prod_filter = s(args, "product").map(|p| p.trim().to_ascii_lowercase());
@@ -787,11 +842,19 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
         Some(Value::String(t)) => t.parse::<i64>().unwrap_or(10).clamp(1, 30) as usize,
         _ => 10,
     };
-    let terms: Vec<String> = query
+    // Split on whitespace AND Chinese generic filler words so "ECI 容器组列表查询" -> ["eci", "容器组"]
+    let mut expanded = query.to_ascii_lowercase();
+    for stop in ["查询", "列表", "信息", "详情", "获取", "查看", "接口", "批量", "describe", "list", "get", "query"] {
+        expanded = expanded.replace(stop, " ");
+    }
+    let mut terms: Vec<String> = expanded
         .split_whitespace()
-        .map(|t| t.to_ascii_lowercase())
+        .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
         .collect();
+    if terms.is_empty() && !query.trim().is_empty() {
+        terms.push(query.trim().to_ascii_lowercase());
+    }
     let compact_query: String = query.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
 
     let mut scored: Vec<(usize, Value)> = Vec::new();
@@ -813,20 +876,13 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
                     let desc = s(entry, "desc").unwrap_or("");
                     let desc_compact: String = desc.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
                     let action_l = action.to_ascii_lowercase();
+                    let pname_l = pname.to_ascii_lowercase();
                     let mut score = 0usize;
                     let mut all_match = true;
                     for term in &terms {
-                        let t_hit = action_l.contains(term.as_str()) || desc_compact.contains(term.as_str()) || pname.to_ascii_lowercase().contains(term.as_str());
-                        if t_hit {
-                            if action_l.contains(term.as_str()) {
-                                score += 10;
-                            } else if desc_compact.contains(term.as_str()) {
-                                score += 5;
-                            } else {
-                                score += 1;
-                            }
-                        } else {
-                            all_match = false;
+                        match match_score(&action_l, &desc_compact, &pname_l, term) {
+                            Some(sc) => score += sc,
+                            None => { all_match = false; }
                         }
                     }
                     if !compact_query.is_empty() && desc_compact.contains(&compact_query) {
@@ -914,10 +970,49 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
         }
     }
 
+    if scored.is_empty() && terms.len() > 1 {
+        if let Some(products) = pack().get("products").and_then(|p| p.as_object()) {
+            for (pname, prod_val) in products {
+                if let Some(pf) = &prod_filter {
+                    if &pname.to_ascii_lowercase() != pf { continue; }
+                }
+                let version = s(prod_val, "version").unwrap_or("");
+                if let Some(apis) = prod_val.get("apis").and_then(|a| a.as_object()) {
+                    for (action, entry) in apis {
+                        if !is_read_only_action(action) { continue; }
+                        let desc = s(entry, "desc").unwrap_or("");
+                        let desc_compact: String = desc.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+                        let action_l = action.to_ascii_lowercase();
+                        let pname_l = pname.to_ascii_lowercase();
+                        let mut score = 0usize;
+                        for term in &terms {
+                            if let Some(sc) = match_score(&action_l, &desc_compact, &pname_l, term) {
+                                score += sc;
+                            }
+                        }
+                        if score > 0 {
+                            let params = entry.get("params").and_then(|p| p.as_array()).cloned().unwrap_or_default();
+                            let req: Vec<String> = params.iter()
+                                .filter(|p| p.get("required").and_then(|b| b.as_bool()).unwrap_or(false))
+                                .map(|p| s(p, "raw_name").unwrap_or("").to_string())
+                                .collect();
+                            scored.push((score, json!({
+                                "product": pname, "version": version, "action": action,
+                                "description_zh": desc, "http_method_meta": s(entry, "method").unwrap_or("POST"),
+                                "required_params": req, "score": score, "relaxed_match": true,
+                            })));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| {
         let na = a.1.get("action").and_then(|x| x.as_str()).unwrap_or("");
         let nb = b.1.get("action").and_then(|x| x.as_str()).unwrap_or("");
-        na.cmp(nb)
+        // Tie-break: shorter action names are usually the primary list API vs sub-resource APIs
+        na.len().cmp(&nb.len()).then_with(|| na.cmp(nb))
     }));
     let total_matches = scored.len();
     let items: Vec<Value> = scored.into_iter().take(limit).map(|(_, v)| v).collect();
@@ -1208,5 +1303,16 @@ mod tests {
         let serialized = serde_json::to_string(&out).unwrap();
         assert!(serialized.chars().count() <= RESPONSE_CHAR_BUDGET, "size={} exceeds budget", serialized.chars().count());
         assert!(serde_json::from_str::<Value>(&serialized).is_ok(), "output must stay valid JSON");
+    }
+
+    #[test]
+    fn natural_chinese_query_recalls_container_groups_first_try() {
+        let res = run_search(&json!({"query": "ECI 容器组列表查询", "limit": 5}), None);
+        let matches = res.get("matches").and_then(|m| m.as_array()).unwrap();
+        assert!(!matches.is_empty(), "Chinese query should return candidates");
+        assert_eq!(matches[0]["action"], "DescribeContainerGroups", "expected DescribeContainerGroups first, got {matches:?}");
+        // Also relaxed multi-term without stopwords
+        let res2 = run_search(&json!({"query": "ecs instance 实例 foo-unknown-word", "limit": 3}), None);
+        assert!(res2.get("total_matches").and_then(|x| x.as_u64()).unwrap_or(0) > 0);
     }
 }
