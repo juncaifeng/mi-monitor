@@ -241,7 +241,7 @@ pub async fn local_agent_observability(app: AppHandle, kind: String, params: Val
         "traces" => "traces_around",
         _ => "metrics_around",
     };
-    let (ok, text) = tools::execute_tool(&dir, &client, &cfg, tool_name, &params).await;
+    let (ok, text) = tools::execute_tool(&app, &dir, &client, &cfg, tool_name, &params).await;
     if ok {
         serde_json::from_str(&text).unwrap_or_else(|_| json!({"text": text}))
     } else {

@@ -5,6 +5,10 @@ mod crypto;
 mod qrshare;
 mod runbook_cmds;
 mod runbooks;
+use runbook_cmds::{
+    list_runbooks, runbook_exec_status, runbook_execute, runbook_get_auth,
+    runbook_list_clusters, runbook_precheck, runbook_set_auth,
+};
 mod model;
 mod poller;
 mod state;

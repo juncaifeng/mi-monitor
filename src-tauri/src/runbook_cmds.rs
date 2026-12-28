@@ -401,12 +401,12 @@ pub async fn run_agent_tool(
 
     if !authorized {
         // Never execute write actions; run read-only precheck and surface a UI suggestion card instead.
-        let mut reasons = Vec::new();
+        let mut reasons: Vec<String> = Vec::new();
         if !cfg.runbook_auto_enabled || !auth_active {
-            reasons.push("未开启自动执行授权或授权已到期");
+            reasons.push("未开启自动执行授权或授权已到期".to_string());
         }
         if !id_allowed {
-            reasons.push("该 Runbook 未在授权自动执行的动作白名单内");
+            reasons.push("该 Runbook 未在授权自动执行的动作白名单内".to_string());
         }
         if !target_ok {
             reasons.push(format!("目标 {target_key} 未在授权的目标白名单内"));
