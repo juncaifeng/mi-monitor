@@ -387,6 +387,10 @@ export function appTemplate(): string {
               <div class="panel-body">
                 <p class="hint-text" style="margin:0 0 10px">使用 Argon2id + XChaCha20-Poly1305 加密导出 AK/SK、Region、Prometheus/MQ 与通知设置到下载目录的 <code>mi-monitor-config.mienc</code>，口令至少 12 位且不会写入文件。</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="cfg-export-2">导出加密配置</button><button class="btn" type="button" id="cfg-import">导入配置文件…</button></div>
+                <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)">
+                  <p class="hint-text" style="margin:0 0 8px">手机扫码一键导入 AK/SK 与大模型 Key，支持「离线口令码」（免同一 Wi-Fi）与「局域网极速码」（免输口令全量导入）。</p>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" id="cfg-qr-export">二维码分享配置</button><button class="btn" type="button" id="cfg-qr-import">扫码导入配置</button></div>
+                </div>
                 <input type="file" id="cfg-file-input" accept=".mienc" hidden>
               </div>
             </section>

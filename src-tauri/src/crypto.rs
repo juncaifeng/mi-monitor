@@ -54,22 +54,35 @@ pub fn validate_passphrase(passphrase: &str) -> Result<(), String> {
 
 pub fn encrypt(plaintext: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
     validate_passphrase(passphrase)?;
+    encrypt_with_params(plaintext, passphrase, M_COST_KIB, T_COST)
+}
 
+/// Same container format as `encrypt`, with caller-chosen Argon2id cost
+/// parameters (used by short-lived offline QR payloads with 6-digit PINs).
+pub fn encrypt_with_params(
+    plaintext: &[u8],
+    passphrase: &str,
+    m_cost_kib: u32,
+    t_cost: u32,
+) -> Result<Vec<u8>, String> {
+    if !(8 * 1024..=256 * 1024).contains(&m_cost_kib) || !(1..=10).contains(&t_cost) {
+        return Err("KDF 参数超出允许范围".to_string());
+    }
     let mut salt = [0u8; SALT_LEN];
     getrandom(&mut salt).map_err(|e| format!("随机数生成失败: {e}"))?;
     let mut nonce_bytes = [0u8; NONCE_LEN];
     getrandom(&mut nonce_bytes).map_err(|e| format!("随机数生成失败: {e}"))?;
     let nonce = *XNonce::from_slice(&nonce_bytes);
 
-    let mut key = derive_key(passphrase, &salt, M_COST_KIB, T_COST, P_COST)?;
+    let mut key = derive_key(passphrase, &salt, m_cost_kib, t_cost, P_COST)?;
     let cipher = XChaCha20Poly1305::new(Key::from_slice(&key));
 
     let mut header = Vec::with_capacity(HEADER_LEN);
     header.extend_from_slice(MAGIC);
     header.push(VERSION);
     header.push(KDF_ARGON2ID);
-    header.extend_from_slice(&M_COST_KIB.to_le_bytes());
-    header.extend_from_slice(&T_COST.to_le_bytes());
+    header.extend_from_slice(&m_cost_kib.to_le_bytes());
+    header.extend_from_slice(&t_cost.to_le_bytes());
     header.extend_from_slice(&P_COST.to_le_bytes());
     header.extend_from_slice(&salt);
     header.extend_from_slice(&nonce);
@@ -140,6 +153,54 @@ pub fn decrypt(blob: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
     plaintext
 }
 
+
+/// Raw-key container magic (no KDF; key is a 256-bit random secret shared out of band).
+const RAW_MAGIC: &[u8; 8] = b"MIMONK01";
+
+/// Encrypt with a raw 32-byte key (XChaCha20-Poly1305). Layout:
+/// "MIMONK01" (8) | nonce (24) | ciphertext + tag. Header is AEAD associated data.
+pub fn encrypt_raw_key(plaintext: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
+    let mut nonce_bytes = [0u8; NONCE_LEN];
+    getrandom(&mut nonce_bytes).map_err(|e| format!("随机数生成失败: {e}"))?;
+    let nonce = *XNonce::from_slice(&nonce_bytes);
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
+
+    let mut header = Vec::with_capacity(NONCE_LEN + 8);
+    header.extend_from_slice(RAW_MAGIC);
+    header.extend_from_slice(&nonce_bytes);
+
+    let ciphertext = cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad: &header,
+            },
+        )
+        .map_err(|_| "加密失败".to_string())?;
+
+    header.extend_from_slice(&ciphertext);
+    Ok(header)
+}
+
+pub fn decrypt_raw_key(blob: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
+    if blob.len() < 8 + NONCE_LEN + 16 || &blob[0..8] != RAW_MAGIC {
+        return Err("不是有效的局域网配置数据包".to_string());
+    }
+    let nonce_bytes = &blob[8..8 + NONCE_LEN];
+    let nonce = XNonce::from_slice(nonce_bytes);
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
+    cipher
+        .decrypt(
+            nonce,
+            Payload {
+                msg: &blob[8 + NONCE_LEN..],
+                aad: &blob[..8 + NONCE_LEN],
+            },
+        )
+        .map_err(|_| "解密失败：数据被篡改或链接密钥不匹配".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +235,31 @@ mod tests {
         let mut blob = encrypt(b"secret", PASS).unwrap();
         blob[12] ^= 0x01; // m_cost
         assert!(decrypt(&blob, PASS).is_err());
+    }
+
+#[test]
+    fn raw_key_round_trip_and_tamper() {
+        let key = [7u8; 32];
+        let blob = encrypt_raw_key(b"secret payload", &key).unwrap();
+        assert_eq!(&blob[..8], RAW_MAGIC);
+        assert_eq!(decrypt_raw_key(&blob, &key).unwrap(), b"secret payload");
+        let wrong = [8u8; 32];
+        assert!(decrypt_raw_key(&blob, &wrong).is_err());
+        let mut tampered = blob.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x40;
+        assert!(decrypt_raw_key(&tampered, &key).is_err());
+        let mut bad_magic = blob.clone();
+        bad_magic[0] = b'X';
+        assert!(decrypt_raw_key(&bad_magic, &key).is_err());
+    }
+
+    #[test]
+    fn custom_cost_encrypt_decrypt_round_trip() {
+        let blob = encrypt_with_params(b"pin protected", "482910", 32 * 1024, 3).unwrap();
+        assert_eq!(decrypt(&blob, "482910").unwrap(), b"pin protected");
+        assert!(decrypt(&blob, "482911").is_err());
+        assert!(encrypt_with_params(b"x", "pw", 1024, 1).is_err());
     }
 
     #[test]

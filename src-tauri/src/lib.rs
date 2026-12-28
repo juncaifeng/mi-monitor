@@ -2,6 +2,7 @@ mod agent;
 mod aliyun;
 mod config;
 mod crypto;
+mod qrshare;
 mod model;
 mod poller;
 mod state;
@@ -187,6 +188,207 @@ fn import_config_encrypted(
         *state.sls_project.write().unwrap() = None;
     }
     Ok(())
+}
+
+// ── QR code config transfer (offline PIN code + LAN one-time link) ──────────
+
+static QR_LAN_SERVER: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::Arc<qrshare::LanShareServer>>>,
+> = std::sync::OnceLock::new();
+
+fn qr_lan_slot(
+) -> std::sync::MutexGuard<'static, Option<std::sync::Arc<qrshare::LanShareServer>>> {
+    let cell = QR_LAN_SERVER.get_or_init(|| std::sync::Mutex::new(None));
+    cell.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn apply_qr_config(
+    app: &AppHandle,
+    state: &tauri::State<AppState>,
+    mut cfg: config::AppConfig,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        if cfg.autostart {
+            let _ = app.autolaunch().enable();
+        } else {
+            let _ = app.autolaunch().disable();
+        }
+        let prev_hotkey = state.config.read().unwrap().chat_hotkey.clone();
+        if prev_hotkey != cfg.chat_hotkey {
+            register_hotkey(app, &cfg.chat_hotkey);
+        }
+    }
+    if cfg.window_pos.is_none() {
+        cfg.window_pos = state.config.read().unwrap().window_pos;
+    }
+    let region_changed = state.config.read().unwrap().region != cfg.region;
+    config::save(app, &cfg)?;
+    *state.config.write().unwrap() = cfg;
+    if region_changed {
+        *state.sls_project.write().unwrap() = None;
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct QrOfflineResult {
+    qr_text: String,
+    pin: String,
+    expires_in_secs: u64,
+}
+
+#[tauri::command]
+fn generate_qr_offline(
+    state: tauri::State<AppState>,
+) -> Result<QrOfflineResult, String> {
+    let cfg = state.config.read().unwrap().clone();
+    let qr = qrshare::build_offline_qr(&cfg, qrshare::DEFAULT_OFFLINE_TTL_SECS)?;
+    Ok(QrOfflineResult {
+        qr_text: qr.qr_text,
+        pin: qr.pin,
+        expires_in_secs: qr.expires_in_secs,
+    })
+}
+
+#[tauri::command]
+fn import_qr_offline(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    text: String,
+    pin: String,
+) -> Result<String, String> {
+    let val = qrshare::decrypt_offline_qr(&text, &pin, qrshare::now_unix())?;
+    let mut cfg = state.config.read().unwrap().clone();
+    let updated = qrshare::apply_offline_fields(&mut cfg, &val);
+    if updated.is_empty() {
+        return Err("二维码中没有可导入的配置字段".to_string());
+    }
+    apply_qr_config(&app, &state, cfg)?;
+    Ok(format!("已导入 {}，下一轮轮询生效", updated.join("、")))
+}
+
+#[derive(serde::Serialize)]
+struct QrLanStartResult {
+    url: String,
+    port: u16,
+    expires_in_secs: u64,
+    expires_at: i64,
+}
+
+#[tauri::command]
+fn start_qr_lan_share(state: tauri::State<AppState>) -> Result<QrLanStartResult, String> {
+    let cfg = state.config.read().unwrap().clone();
+    let server = qrshare::start_lan_share_server(&cfg, 120)?;
+    let result = QrLanStartResult {
+        url: server.url.clone(),
+        port: server.port,
+        expires_in_secs: 120,
+        expires_at: server.expires_at,
+    };
+    let mut slot = qr_lan_slot();
+    if let Some(old) = slot.take() {
+        old.stop();
+    }
+    *slot = Some(std::sync::Arc::new(server));
+    Ok(result)
+}
+
+#[derive(serde::Serialize)]
+struct QrLanStatusResult {
+    active: bool,
+    served: bool,
+    seconds_left: u64,
+}
+
+#[tauri::command]
+fn get_qr_lan_share_status() -> QrLanStatusResult {
+    let mut slot = qr_lan_slot();
+    if let Some(s) = slot.as_ref() {
+        let left = s.seconds_left();
+        if s.is_served() {
+            return QrLanStatusResult {
+                active: true,
+                served: true,
+                seconds_left: left,
+            };
+        }
+        if left > 0 {
+            return QrLanStatusResult {
+                active: true,
+                served: false,
+                seconds_left: left,
+            };
+        }
+    }
+    if let Some(old) = slot.take() {
+        old.stop();
+    }
+    QrLanStatusResult {
+        active: false,
+        served: false,
+        seconds_left: 0,
+    }
+}
+
+#[tauri::command]
+fn stop_qr_lan_share() {
+    let mut slot = qr_lan_slot();
+    if let Some(s) = slot.take() {
+        s.stop();
+    }
+}
+
+#[tauri::command]
+async fn import_qr_lan_url(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    use zeroize::Zeroize;
+
+    let (fetch_url, mut key) = qrshare::parse_lan_qr_url(&url)?;
+    let source_ip = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|u| {
+            u.host_str().and_then(|h| {
+                let clean = h.trim_start_matches('[').trim_end_matches(']');
+                clean.parse::<std::net::IpAddr>().ok()
+            })
+        });
+
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+
+    let resp = client
+        .get(&fetch_url)
+        .header("Cache-Control", "no-store")
+        .send()
+        .await
+        .map_err(|e| format!("无法连接电脑局域网服务（请确认手机与电脑在同一 Wi-Fi、链接未过期且未被领取过；一次性链接被领取后端口会自动关闭，电脑防火墙拦截也会连不上）：{e}"))?;
+
+    if resp.status() != reqwest::StatusCode::OK {
+        return Err(format!(
+            "电脑端拒绝了请求（HTTP {}），二维码可能已被使用或已过期，请在电脑端重新生成",
+            resp.status().as_u16()
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("下载配置数据失败: {e}"))?;
+    let mut cfg = qrshare::decrypt_lan_payload(&bytes, &key)?;
+    key.zeroize();
+
+    let current = state.config.read().unwrap().clone();
+    qrshare::sanitize_full_import_for_target(&mut cfg, &current, source_ip);
+    apply_qr_config(&app, &state, cfg)?;
+    Ok("已通过局域网导入完整配置（含 AK/SK、模型与阈值规则），下一轮轮询生效".to_string())
 }
 
 #[tauri::command]
@@ -482,6 +684,12 @@ pub fn run() {
             test_notification,
             export_config_encrypted,
             import_config_encrypted,
+            generate_qr_offline,
+            import_qr_offline,
+            start_qr_lan_share,
+            get_qr_lan_share_status,
+            stop_qr_lan_share,
+            import_qr_lan_url,
             show_panel,
             hide_panel,
             open_chat,

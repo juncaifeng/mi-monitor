@@ -21,6 +21,7 @@ import {
   isLocalAgentMode,
 } from "./agent-router";
 import { appTemplate } from "./template";
+import { openQrExportModal, openQrImportModal } from "../lib/qr-transfer";
 import type { WbState } from "./state";
 import type { ChatMsg, ViewName, WbAlert, WorkbenchIntent, AlertItem } from "./types";
 import type { SevGroup } from "./types";
@@ -1366,6 +1367,21 @@ function bindEvents(): void {
     }
     if (id === "cfg-export" || id === "cfg-export-2") { openCryptoDialog("export"); return; }
     if (id === "cfg-import") { ($("cfg-file-input") as HTMLInputElement).click(); return; }
+    if (id === "cfg-qr-export") { openQrExportModal(); return; }
+    if (id === "cfg-qr-import") {
+      openQrImportModal({
+        onImported: (msg) => {
+          invoke<AppConfig>("get_config").then((c) => {
+            state.config = c;
+            setLocalAgentMode(c.agent_mode === "local");
+            populateSettings(state);
+            renderSettingsView(state, nowSec());
+          }).catch(() => {});
+          toast(msg);
+        },
+      });
+      return;
+    }
     if (id === "crypto-ok") { confirmCryptoDialog(); return; }
     if (ds.unmuteUid) {
       delete state.mutedUntil[ds.unmuteUid];
