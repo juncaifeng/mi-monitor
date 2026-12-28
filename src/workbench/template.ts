@@ -300,11 +300,23 @@ export function appTemplate(): string {
             <p class="view-sub">凭证仅保存在本机 %APPDATA% 设置文件中，建议使用只读 RAM 子账号；密钥输入框留空表示不修改</p>
           </div>
           <span class="spacer"></span>
+          <button class="btn" type="button" id="cfg-qr-export-top">二维码分享</button>
           <button class="btn" type="button" id="cfg-export">导出加密配置</button>
           <button class="btn primary" type="button" id="cfg-save">保存全部设置</button>
         </div>
         <div class="view-scroll">
           <div class="settings-grid">
+            <section class="panel" aria-label="扫码互传配置">
+              <div class="panel-head"><h2 class="panel-title">扫码导入 / 互传配置</h2><span class="spacer"></span><span class="panel-sub">扫码后立即生效，无需再点保存</span></div>
+              <div class="panel-body">
+                <p class="hint-text" style="margin:0 0 10px">手机扫电脑二维码一键导入 AK/SK、Region 与大模型 API Key，无需手动输入密钥。支持「离线口令码」（无需同一 Wi-Fi）和「局域网极速码」（同一 Wi-Fi 免输口令全量导入）。</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn primary" type="button" id="cfg-qr-import" style="flex:1 1 140px;min-height:40px">扫码导入配置</button>
+                  <button class="btn" type="button" id="cfg-qr-export" style="flex:1 1 140px;min-height:40px">二维码分享配置</button>
+                </div>
+              </div>
+            </section>
+
             <section class="panel" aria-label="数据源与连接">
               <div class="panel-head"><h2 class="panel-title">数据源连接</h2><span class="spacer"></span><button class="link-btn" type="button" id="test-all-conn">全部测试连接</button></div>
               <div class="panel-body">
@@ -387,10 +399,6 @@ export function appTemplate(): string {
               <div class="panel-body">
                 <p class="hint-text" style="margin:0 0 10px">使用 Argon2id + XChaCha20-Poly1305 加密导出 AK/SK、Region、Prometheus/MQ 与通知设置到下载目录的 <code>mi-monitor-config.mienc</code>，口令至少 12 位且不会写入文件。</p>
                 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="cfg-export-2">导出加密配置</button><button class="btn" type="button" id="cfg-import">导入配置文件…</button></div>
-                <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)">
-                  <p class="hint-text" style="margin:0 0 8px">手机扫码一键导入 AK/SK 与大模型 Key，支持「离线口令码」（免同一 Wi-Fi）与「局域网极速码」（免输口令全量导入）。</p>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" id="cfg-qr-export">二维码分享配置</button><button class="btn" type="button" id="cfg-qr-import">扫码导入配置</button></div>
-                </div>
                 <input type="file" id="cfg-file-input" accept=".mienc" hidden>
               </div>
             </section>

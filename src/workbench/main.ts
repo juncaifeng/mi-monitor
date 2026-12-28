@@ -1367,21 +1367,8 @@ function bindEvents(): void {
     }
     if (id === "cfg-export" || id === "cfg-export-2") { openCryptoDialog("export"); return; }
     if (id === "cfg-import") { ($("cfg-file-input") as HTMLInputElement).click(); return; }
-    if (id === "cfg-qr-export") { openQrExportModal(); return; }
-    if (id === "cfg-qr-import") {
-      openQrImportModal({
-        onImported: (msg) => {
-          invoke<AppConfig>("get_config").then((c) => {
-            state.config = c;
-            setLocalAgentMode(c.agent_mode === "local");
-            populateSettings(state);
-            renderSettingsView(state, nowSec());
-          }).catch(() => {});
-          toast(msg);
-        },
-      });
-      return;
-    }
+    if (id === "cfg-qr-export" || id === "cfg-qr-export-top") { openQrExportModal(); return; }
+    if (id === "cfg-qr-import") { openQrImportModal({ onImported: onQrConfigImported }); return; }
     if (id === "crypto-ok") { confirmCryptoDialog(); return; }
     if (ds.unmuteUid) {
       delete state.mutedUntil[ds.unmuteUid];
@@ -1495,7 +1482,38 @@ function bindEvents(): void {
 }
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
+const isAndroidApp = /Android/i.test(navigator.userAgent);
+
+function onQrConfigImported(msg: string): void {
+  invoke<AppConfig>("get_config").then((c) => {
+    state.config = c;
+    setLocalAgentMode(c.agent_mode === "local");
+    populateSettings(state);
+    renderSettingsView(state, nowSec());
+    checkAgent(false).catch(() => {});
+  }).catch(() => {});
+  toast(msg);
+}
+
+function applyAndroidWorkbenchMode(): void {
+  document.body.classList.add("is-android-app");
+  // Hide desktop-only controls on the phone so every visible button works here.
+  document.querySelectorAll<HTMLElement>('[data-action="open-float-panel"]').forEach((el) => { el.hidden = true; });
+  $("surface-panel").hidden = true;
+  const hotkeyInput = $("chat-hotkey");
+  if (hotkeyInput?.parentElement) hotkeyInput.parentElement.hidden = true;
+  const autoStartSwitch = $("cfg-autostart");
+  if (autoStartSwitch?.closest(".setting-row")) {
+    (autoStartSwitch.closest(".setting-row") as HTMLElement).hidden = true;
+  }
+  const settingsSub = document.querySelector("#view-settings .view-sub");
+  if (settingsSub) {
+    settingsSub.textContent = "凭证仅保存在本机，建议使用只读 RAM 子账号；密钥输入框留空表示不修改";
+  }
+}
+
 async function boot(): Promise<void> {
+  if (isAndroidApp) applyAndroidWorkbenchMode();
   bindEvents();
   switchView("overview");
 

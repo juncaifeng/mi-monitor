@@ -1024,3 +1024,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1014; }
 @media (max-width: 767px) {
   .conv-head .model-chip { max-width: 132px; overflow: hidden; }
 }
+
+/* Android phone: workbench runs as the main window inside the system status bar */
+body.is-android-app {
+  padding-top: max(env(safe-area-inset-top, 0px), 28px);
+  box-sizing: border-box;
+}
+body.is-android-app #app,
+body.is-android-app .app {
+  height: calc(100dvh - max(env(safe-area-inset-top, 0px), 28px));
+}
+@media (max-width: 767px) {
+  body.is-android-app .d-m-nav {
+    height: calc(66px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+  body.is-android-app .view-scroll { padding-bottom: 96px; }
+  body.is-android-app .alerts-main { padding-bottom: 96px; }
+}
