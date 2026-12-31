@@ -5,6 +5,7 @@ mod crypto;
 mod qrshare;
 mod runbook_cmds;
 mod runbooks;
+use agent::approval_gate::{agent_meta_approve, agent_session_approvals_clear, openapi_whitelist_get, openapi_whitelist_set};
 use agent::obs_cmds::{
     agent_meta_search, agent_meta_upstream_detail, agent_tool_catalog, agent_tool_obs,
     agent_tool_obs_clear, agent_tool_try_run,
@@ -713,6 +714,10 @@ pub fn run() {
             agent_tool_try_run,
             agent_meta_search,
             agent_meta_upstream_detail,
+            openapi_whitelist_get,
+            openapi_whitelist_set,
+            agent_meta_approve,
+            agent_session_approvals_clear,
             show_panel,
             hide_panel,
             open_chat,

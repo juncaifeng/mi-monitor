@@ -291,7 +291,7 @@ fn find_local_file_case_insensitive(dir: &Path, stem: &str) -> Option<PathBuf> {
     None
 }
 
-fn find_spec(product: &str, action: &str, version: Option<&str>, local_canonical: Option<&Path>) -> Result<ApiSpec, String> {
+pub fn find_spec(product: &str, action: &str, version: Option<&str>, local_canonical: Option<&Path>) -> Result<ApiSpec, String> {
     if !valid_product(product) {
         return Err(format!("非法 product 参数: {product:?}（仅允许小写字母、数字和连字符）"));
     }
@@ -375,7 +375,7 @@ fn find_spec(product: &str, action: &str, version: Option<&str>, local_canonical
     ))
 }
 
-fn local_canonical_dir() -> Option<PathBuf> {
+pub fn local_canonical_dir() -> Option<PathBuf> {
     if let Ok(custom) = std::env::var("MI_OPENAPI_META_DIR") {
         let p = PathBuf::from(custom.trim());
         if p.join("canonical").is_dir() {
@@ -653,6 +653,103 @@ fn build_params(spec: &ApiSpec, user_params: &Value, default_region: &str, now_s
     Ok(out)
 }
 
+#[derive(Clone, Debug)]
+pub struct WhitelistFilter {
+    pub mode: String,
+    pub products: Vec<String>,
+    pub apis: Vec<String>,
+    pub session_keys: Vec<String>,
+}
+
+pub fn is_in_whitelist_filter(wl: &WhitelistFilter, product: &str, action: &str) -> bool {
+    if wl.mode.eq_ignore_ascii_case("open") {
+        return true;
+    }
+    let p_compact: String = product.chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
+    let p_lower = product.to_ascii_lowercase();
+    for prod in &wl.products {
+        let pc: String = prod.chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
+        if pc == p_compact || prod.to_ascii_lowercase() == p_lower {
+            return true;
+        }
+    }
+    let norm_act: String = action.chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
+    let target1 = format!("{}/{}", p_compact, norm_act);
+    let target2 = format!("{}/{}", p_lower, action.to_ascii_lowercase());
+    for a in &wl.apis {
+        let parts: Vec<&str> = a.split('/').collect();
+        if parts.len() >= 2 {
+            let ep: String = parts[0].chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
+            let ea: String = parts[parts.len() - 1].chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
+            if format!("{}/{}", ep, ea) == target1 {
+                return true;
+            }
+        }
+        let a_low = a.to_ascii_lowercase();
+        if a_low == target2 || a_low.replace('-', "_") == target1 {
+            return true;
+        }
+    }
+    // Check session-approved "product/ActionLower" keys
+    let s_key1 = format!("{}/{}", p_lower, action.to_ascii_lowercase());
+    if wl.session_keys.iter().any(|k| k.eq_ignore_ascii_case(&s_key1)) {
+        return true;
+    }
+    false
+}
+
+pub fn build_prepared(spec: &ApiSpec, args: &Value, default_region: &str) -> Result<PreparedCall, String> {
+    let now_sec = chrono::Utc::now().timestamp();
+    prepare_call(spec, args, default_region, now_sec)
+}
+
+pub async fn send_prepared(
+    client: &AliyunClient,
+    prepared: &PreparedCall,
+    max_items: usize,
+    product: &str,
+    from_builtin: bool,
+    tips: &[String],
+) -> Result<Value, String> {
+    let mut used_method = prepared.method.clone();
+    let mut result = client
+        .rpc_method(&prepared.host, &prepared.action, &prepared.version, prepared.params.clone(), &used_method)
+        .await;
+
+    if used_method == "GET" {
+        if let Err(e) = &result {
+            let el = e.to_ascii_lowercase();
+            if el.contains("unsupportedhttpmethod") || el.contains("http method is not supported") {
+                used_method = "POST".to_string();
+                result = client
+                    .rpc_method(&prepared.host, &prepared.action, &prepared.version, prepared.params.clone(), "POST")
+                    .await;
+            }
+        }
+    }
+
+    let raw = result.map_err(|e| {
+        format!("{e}（接口 {} 实际请求 host={} method={}，请结合 get_api_schema 的参数约束检查参数值）", prepared.action, prepared.host, used_method)
+    })?;
+
+    let meta_extra = json!({
+        "product": product,
+        "action": prepared.action,
+        "region": prepared.params.get("RegionId").cloned().unwrap_or_default(),
+        "http_method_used": used_method,
+        "endpoint_source": prepared.endpoint_source,
+        "request_id": raw.get("RequestId").cloned().unwrap_or(Value::Null),
+        "source": if from_builtin { "builtin_pack" } else { "local_canonical" },
+    });
+    let mut out = format_result_json(&raw, max_items, RESPONSE_CHAR_BUDGET, meta_extra);
+    if !tips.is_empty() {
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("_tips".into(), Value::Array(tips.iter().map(|t| json!(t)).collect()));
+        }
+    }
+    Ok(out)
+}
+
 pub fn prepare_call(
     spec: &ApiSpec,
     params_arg: &Value,
@@ -834,7 +931,7 @@ fn match_score(action_l: &str, desc_compact: &str, pname_l: &str, term: &str) ->
     best
 }
 
-pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
+pub fn run_search(args: &Value, local_canonical: Option<&Path>, wl: Option<&WhitelistFilter>) -> Value {
     let query = s(args, "query").unwrap_or("").trim().to_string();
     let prod_filter = s(args, "product").map(|p| p.trim().to_ascii_lowercase());
     let limit = match args.get("limit") {
@@ -902,6 +999,11 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
                             .filter(|p| p.get("required").and_then(|b| b.as_bool()).unwrap_or(false))
                             .map(|p| s(p, "raw_name").unwrap_or("").to_string())
                             .collect();
+                        let in_wl = wl.map(|w| is_in_whitelist_filter(w, pname, action)).unwrap_or(true);
+                        let scope_all = args.get("scope").and_then(|v| v.as_str()) == Some("all");
+                        if wl.map(|w| w.mode != "open").unwrap_or(false) && !scope_all && !in_wl {
+                            continue;
+                        }
                         scored.push((score, json!({
                             "product": pname,
                             "version": version,
@@ -910,6 +1012,7 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
                             "http_method_meta": s(entry, "method").unwrap_or("POST"),
                             "required_params": req,
                             "score": score,
+                            "in_whitelist": in_wl,
                         })));
                     }
                 }
@@ -953,12 +1056,18 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
                                 let hay = format!("{} {}", pname.to_ascii_lowercase(), al);
                                 let all_match = terms.iter().all(|t| hay.contains(t.as_str()));
                                 if all_match && (!terms.is_empty() || prod_filter.is_some()) {
+                                    let in_wl = wl.map(|w| is_in_whitelist_filter(w, &pname, action)).unwrap_or(true);
+                                    let scope_all = args.get("scope").and_then(|v| v.as_str()) == Some("all");
+                                    if wl.map(|w| w.mode != "open").unwrap_or(false) && !scope_all && !in_wl {
+                                        continue;
+                                    }
                                     scored.push((1, json!({
                                         "product": pname,
                                         "version": vd.file_name().to_string_lossy(),
                                         "action": action,
                                         "note": "本地扩展元数据（调用 get_api_schema 查看参数详情）",
                                         "source": "local_canonical",
+                                        "in_whitelist": in_wl,
                                     })));
                                 }
                             }
@@ -996,10 +1105,15 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
                                 .filter(|p| p.get("required").and_then(|b| b.as_bool()).unwrap_or(false))
                                 .map(|p| s(p, "raw_name").unwrap_or("").to_string())
                                 .collect();
+                            let in_wl = wl.map(|w| is_in_whitelist_filter(w, pname, action)).unwrap_or(true);
+                            let scope_all = args.get("scope").and_then(|v| v.as_str()) == Some("all");
+                            if wl.map(|w| w.mode != "open").unwrap_or(false) && !scope_all && !in_wl {
+                                continue;
+                            }
                             scored.push((score, json!({
                                 "product": pname, "version": version, "action": action,
                                 "description_zh": desc, "http_method_meta": s(entry, "method").unwrap_or("POST"),
-                                "required_params": req, "score": score, "relaxed_match": true,
+                                "required_params": req, "score": score, "relaxed_match": true, "in_whitelist": in_wl,
                             })));
                         }
                     }
@@ -1023,7 +1137,9 @@ pub fn run_search(args: &Value, local_canonical: Option<&Path>) -> Value {
         "total_matches": total_matches,
         "builtin_products": pack().get("products").and_then(|p| p.as_object()).map(|o| o.keys().cloned().collect::<Vec<_>>()),
         "matches": items,
-        "next_step": "选定接口后调用 get_api_schema(product, action) 获取参数约束，再用 call_aliyun_api 发起只读调用。",
+        "whitelist_mode": wl.map(|w| w.mode.as_str()).unwrap_or("open"),
+        "scope": args.get("scope").and_then(|v| v.as_str()).unwrap_or("whitelist"),
+        "next_step": "选定接口后调用 get_api_schema(product, action) 获取参数约束，再用 call_aliyun_api 发起只读调用。默认 scope 仅搜白名单内接口；传 scope='all' 可搜全部只读接口（in_whitelist=false 的接口调用时会在界面弹出审批卡片，用户批准后才会执行）。",
     })
 }
 
@@ -1100,47 +1216,8 @@ pub async fn run_call(
     };
 
     let spec = find_spec(product, action, version, local_canonical)?;
-    let now_sec = chrono::Utc::now().timestamp();
-    let prepared = prepare_call(&spec, args.get("params").unwrap_or(&Value::Null), &region, now_sec)?;
-
-    let mut used_method = prepared.method.clone();
-    let mut result = client
-        .rpc_method(&prepared.host, &prepared.action, &prepared.version, prepared.params.clone(), &used_method)
-        .await;
-
-    // Fallback: GET rejected by server (some endpoints declare GET|POST in docs but enforce POST)
-    if used_method == "GET" {
-        if let Err(e) = &result {
-            let el = e.to_ascii_lowercase();
-            if el.contains("unsupportedhttpmethod") || el.contains("http method is not supported") {
-                used_method = "POST".to_string();
-                result = client
-                    .rpc_method(&prepared.host, &prepared.action, &prepared.version, prepared.params.clone(), "POST")
-                    .await;
-            }
-        }
-    }
-
-    let raw = result.map_err(|e| {
-        format!("{e}（接口 {} 实际请求 host={} method={}，请结合 get_api_schema 的参数约束检查参数值）", prepared.action, prepared.host, used_method)
-    })?;
-
-    let meta_extra = json!({
-        "product": spec.product,
-        "action": prepared.action,
-        "region": region,
-        "http_method_used": used_method,
-        "endpoint_source": prepared.endpoint_source,
-        "request_id": raw.get("RequestId").cloned().unwrap_or(Value::Null),
-        "source": if spec.from_builtin { "builtin_pack" } else { "local_canonical" },
-    });
-    let mut out = format_result_json(&raw, max_items, RESPONSE_CHAR_BUDGET, meta_extra);
-    if !spec.tips.is_empty() {
-        if let Some(obj) = out.as_object_mut() {
-            obj.insert("_tips".into(), Value::Array(spec.tips.iter().map(|t| json!(t)).collect()));
-        }
-    }
-    Ok(out)
+    let prepared = build_prepared(&spec, args.get("params").unwrap_or(&Value::Null), &region)?;
+    send_prepared(client, &prepared, max_items, &spec.product, spec.from_builtin, &spec.tips).await
 }
 
 pub fn tool_definitions(tool_fn: fn(&str, &str, Value, &[&str]) -> Value) -> Vec<Value> {
@@ -1151,7 +1228,8 @@ pub fn tool_definitions(tool_fn: fn(&str, &str, Value, &[&str]) -> Value) -> Vec
             json!({
                 "query": {"type": "string", "description": "搜索关键词，支持中文描述或英文接口名片段（如 'ECI 实例'、'DescribeMetric'、'VPC 交换机'）"},
                 "product": {"type": "string", "description": "可选，限定产品目录名（如 eci, ecs, rds, vpc, cms, r-kvstore, amqp-open）"},
-                "limit": {"type": "integer", "description": "最多返回候选数，默认 10（1-30）"}
+                "limit": {"type": "integer", "description": "最多返回候选数，默认 10（1-30）"},
+                "scope": {"type": "string", "description": "whitelist（默认，仅搜索白名单内接口） | all（搜索所有只读接口并用 in_whitelist 标记是否已放行）"}
             }),
             &[],
         ),
@@ -1167,7 +1245,7 @@ pub fn tool_definitions(tool_fn: fn(&str, &str, Value, &[&str]) -> Value) -> Vec
         ),
         tool_fn(
             "call_aliyun_api",
-            "按元数据调用已收录的只读阿里云 RPC 接口（严格只读：仅放行 List/Describe/Get/Query 开头且不含写/执行关键词的接口，域名仅限 *.aliyuncs.com）。自动处理参数名映射、类型校验、repeatList 数组编码与正确的 GET/POST 方法。params 传 JSON 对象。",
+            "按元数据调用已收录的只读阿里云 RPC 接口（严格只读，域名仅限 *.aliyuncs.com）。受用户白名单管控：若目标接口不在白名单内，工具会挂起等待用户在弹出的审批卡片上选择（仅本次允许/本会话允许/永久加入白名单），批准后会原地继续执行并返回真实结果；若用户拒绝或超时则不发起请求。请耐心使用返回结果作答，不要在拒绝后反复重试。",
             json!({
                 "product": {"type": "string", "description": "产品目录名，如 eci、ecs、rds、vpc、cms"},
                 "action": {"type": "string", "description": "只读接口名，如 DescribeContainerGroups"},
@@ -1184,7 +1262,7 @@ pub fn tool_definitions(tool_fn: fn(&str, &str, Value, &[&str]) -> Value) -> Vec
 pub async fn run_tool(client: &AliyunClient, cfg: &AppConfig, name: &str, args: &Value) -> Result<Value, String> {
     let local = local_canonical_dir();
     match name {
-        "search_api_meta" => Ok(run_search(args, local.as_deref())),
+        "search_api_meta" => Ok(run_search(args, local.as_deref(), None)),
         "get_api_schema" => {
             let p = s(args, "product").ok_or("product 必填")?;
             let a = s(args, "action").ok_or("action 必填")?;
@@ -1307,12 +1385,36 @@ mod tests {
 
     #[test]
     fn natural_chinese_query_recalls_container_groups_first_try() {
-        let res = run_search(&json!({"query": "ECI 容器组列表查询", "limit": 5}), None);
+        let res = run_search(&json!({"query": "ECI 容器组列表查询", "limit": 5}), None, None);
         let matches = res.get("matches").and_then(|m| m.as_array()).unwrap();
         assert!(!matches.is_empty(), "Chinese query should return candidates");
         assert_eq!(matches[0]["action"], "DescribeContainerGroups", "expected DescribeContainerGroups first, got {matches:?}");
         // Also relaxed multi-term without stopwords
-        let res2 = run_search(&json!({"query": "ecs instance 实例 foo-unknown-word", "limit": 3}), None);
+        let res2 = run_search(&json!({"query": "ecs instance 实例 foo-unknown-word", "limit": 3}), None, None);
         assert!(res2.get("total_matches").and_then(|x| x.as_u64()).unwrap_or(0) > 0);
+    }
+
+    #[test]
+    fn whitelist_filter_limits_search_and_scope_all_marks() {
+        let wl = WhitelistFilter {
+            mode: "whitelist".to_string(),
+            products: vec!["ecs".to_string()],
+            apis: vec!["rds/DescribeDBInstances".to_string()],
+            session_keys: vec![],
+        };
+        // Default scope: searching rds only returns whitelisted exact API
+        let res = run_search(&json!({"product": "rds", "query": "", "limit": 10}), None, Some(&wl));
+        let items = res["matches"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["action"], "DescribeDBInstances");
+        assert_eq!(items[0]["in_whitelist"], true);
+
+        // scope=all returns unwhitelisted items marked in_whitelist=false
+        let res2 = run_search(&json!({"product": "rds", "query": "", "limit": 30, "scope": "all"}), None, Some(&wl));
+        let items2 = res2["matches"].as_array().unwrap();
+        assert!(items2.len() > 1);
+        assert!(items2.iter().any(|x| x["in_whitelist"] == false));
+        assert!(is_in_whitelist_filter(&wl, "ecs", "DescribeVpcs"));
+        assert!(!is_in_whitelist_filter(&wl, "nas", "DescribeFileSystems"));
     }
 }

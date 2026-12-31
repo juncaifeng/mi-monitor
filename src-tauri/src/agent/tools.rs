@@ -915,8 +915,15 @@ async fn run_tool_inner(
             let dir = super::session::memory_dir(data_dir);
             memory_add_run(&dir, args)
         }
-        "search_api_meta" | "get_api_schema" | "call_aliyun_api" => {
-            super::openapi::run_tool(client, cfg, name, args).await
+        "search_api_meta" => {
+            let local = super::openapi::local_canonical_dir();
+            let wl = super::approval_gate::whitelist_filter_from_live(app);
+            Ok(super::openapi::run_search(args, local.as_deref(), Some(&wl)))
+        }
+        "get_api_schema" => super::openapi::run_tool(client, cfg, name, args).await,
+        "call_aliyun_api" => {
+            let local = super::openapi::local_canonical_dir();
+            super::approval_gate::call_with_whitelist_gate(app, client, args, local.as_deref()).await
         }
         "list_runbooks" | "execute_runbook" => {
             crate::runbook_cmds::run_agent_tool(app, client, name, args).await

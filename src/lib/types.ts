@@ -120,6 +120,9 @@ export interface AppConfig {
   llm_api_key?: string;
   llm_context_window?: number;
   agent_max_steps?: number;
+  openapi_whitelist_mode?: string;
+  openapi_allowed_products?: string[];
+  openapi_allowed_apis?: string[];
 }
 
 export const METRIC_LABELS: Record<string, string> = {

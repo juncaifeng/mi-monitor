@@ -24,6 +24,7 @@ import { appTemplate } from "./template";
 import { openQrExportModal, openQrImportModal } from "../lib/qr-transfer";
 import { registerOpsRunbooks, renderOpsView } from "./ops-runbooks";
 import { registerToolObservability, renderToolsObsView } from "./tool-observability";
+import { initOpenApiApprovalPrompt } from "./openapi-approval";
 import type { WbState } from "./state";
 import type { ChatMsg, ViewName, WbAlert, WorkbenchIntent, AlertItem } from "./types";
 import type { SevGroup } from "./types";
@@ -1031,6 +1032,7 @@ function clearAllFilters(): void {
 function bindEvents(): void {
   registerOpsRunbooks({ isTauri, switchToOps: () => switchView("ops"), toast });
   registerToolObservability({ isTauri, switchToOps: () => switchView("ops"), toast });
+  initOpenApiApprovalPrompt({ isTauri, toast });
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement;
     if (!target) return;

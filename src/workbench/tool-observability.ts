@@ -91,6 +91,16 @@ interface Hooks {
 let initialized = false;
 let tauriMode = false;
 let hooksRef: Hooks | null = null;
+interface WhitelistConfig {
+  mode: string;
+  allowed_products: string[];
+  allowed_apis: string[];
+  session_approved: string[];
+}
+let wlState: WhitelistConfig | null = null;
+let wlSelectedProducts = new Set<string>();
+let wlApiList: string[] = [];
+
 let catalog: ToolCatalogItem[] = [];
 let summary: CatalogSummary | null = null;
 let recentRecords: RecentRecord[] = [];
@@ -160,6 +170,7 @@ export function renderToolsObsView(): void {
     renderSummaryLine();
   }
   refreshStatsOnly().catch(() => {});
+  loadWhitelist().then(() => { renderWhitelistPanel(); }).catch(() => {});
   runMetaSearch().catch(() => {});
 }
 
@@ -200,6 +211,39 @@ function ensureDom(): void {
           <div class="obs-kpi"><small>累计工具调用 / 成功率</small><b class="num" id="obs-kpi-calls">--</b><span class="hint-text" id="obs-kpi-rate">--</span></div>
           <div class="obs-kpi"><small>平均执行耗时</small><b class="num" id="obs-kpi-avg">--</b><span class="hint-text" id="obs-kpi-local">--</span></div>
         </div>
+
+        <section class="panel" id="obs-wl-panel" style="margin-bottom:16px" aria-label="元数据调用白名单">
+          <div class="panel-head">
+            <h2 class="panel-title">元数据接口白名单（管控 search_api_meta / call_aliyun_api）</h2>
+            <span class="spacer"></span>
+            <div class="seg" role="group" aria-label="白名单模式">
+              <button type="button" id="wl-mode-whitelist" aria-pressed="true">白名单模式（推荐）</button>
+              <button type="button" id="wl-mode-open" aria-pressed="false">宽松模式（全部只读自动放行）</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="wl-config-body">
+              <p class="hint-text" style="margin:0 0 8px">白名单内的只读接口 Agent 直接调用；白名单外的接口调用时会在界面弹出实时审批卡片（可选仅本次/本会话/永久批准）。白名单外接口默认不在搜索结果中出现（Agent 传 scope='all' 可搜到并发起申请）。</p>
+              <div class="field-col" style="margin-bottom:8px">
+                <label>按产品放行（点击切换选中，或输入新产品目录名回车添加，如 polardb / nas / dts）</label>
+                <div id="wl-prod-chips" class="rb-chips" style="margin-top:4px"></div>
+                <input type="text" id="wl-new-prod" placeholder="输入产品目录名后回车添加（如 polardb）" style="max-width:320px;margin-top:4px">
+              </div>
+              <div class="field-col" style="margin-bottom:8px">
+                <label>按精确接口放行（格式 product/Action，点击 × 移除）</label>
+                <div id="wl-api-chips" class="rb-chips" style="margin-top:4px"></div>
+                <input type="text" id="wl-new-api" placeholder="输入 product/Action 后回车添加（如 rds/DescribeDBInstances）" style="max-width:380px;margin-top:4px">
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+                <button class="btn primary sm" type="button" id="wl-save-btn">保存白名单设置</button>
+                <button class="btn sm" type="button" id="wl-clear-session-btn">清空会话临时批准</button>
+                <span class="hint-text" id="wl-msg" style="margin:0"></span>
+              </div>
+              <div class="hint-text" id="wl-session-info" style="margin-top:6px"></div>
+            </div>
+            <div class="hint-text" id="wl-open-note" hidden>当前为宽松模式：所有满足只读规则的 RPC 接口都可直接搜索和调用（仍受严格只读与 .aliyuncs.com 域名校验保护）。</div>
+          </div>
+        </section>
 
         <section class="panel" style="margin-bottom:16px" aria-label="工具目录与统计">
           <div class="panel-head">
@@ -403,6 +447,86 @@ function renderToolBody(idx: number): void {
   `;
 }
 
+
+function isApiInWlLocal(product: string, action: string): boolean {
+  if (!wlState) return true;
+  if (wlState.mode === "open") return true;
+  const pl = product.toLowerCase();
+  if (wlSelectedProducts.has(pl)) return true;
+  const target = pl + "/" + action.toLowerCase();
+  if (wlApiList.some((a) => a.toLowerCase() === target)) return true;
+  if (wlState.session_approved.some((a) => a.toLowerCase() === target)) return true;
+  return false;
+}
+
+async function loadWhitelist(): Promise<void> {
+  if (!tauriMode) {
+    wlState = { mode: "whitelist", allowed_products: ["ecs", "eci", "rds"], allowed_apis: ["rds/DescribeDBInstances"], session_approved: [] };
+    wlSelectedProducts = new Set(wlState.allowed_products);
+    wlApiList = [...wlState.allowed_apis];
+    renderWhitelistPanel();
+    return;
+  }
+  const st = await invoke<WhitelistConfig>("openapi_whitelist_get");
+  wlState = st;
+  wlSelectedProducts = new Set(st.allowed_products.map((p) => p.toLowerCase()));
+  wlApiList = [...st.allowed_apis];
+}
+
+function renderWhitelistPanel(): void {
+  if (!wlState) return;
+  const isOpen = wlState.mode === "open";
+  const bw = byId("wl-mode-whitelist") as HTMLButtonElement | null;
+  const bo = byId("wl-mode-open") as HTMLButtonElement | null;
+  if (bw) bw.setAttribute("aria-pressed", String(!isOpen));
+  if (bo) bo.setAttribute("aria-pressed", String(isOpen));
+  const body = byId("wl-config-body");
+  const note = byId("wl-open-note");
+  if (body) body.hidden = isOpen;
+  if (note) note.hidden = !isOpen;
+
+  const baseProducts = Array.from(new Set(["ecs", "eci", "rds", "vpc", "cms", "slb", "alb", "r-kvstore", "amqp-open", "nas", "polardb", "dts", "arms", ...Array.from(wlSelectedProducts)]));
+  const pc = byId("wl-prod-chips");
+  if (pc) {
+    pc.innerHTML = baseProducts.map((p) => {
+      const on = wlSelectedProducts.has(p.toLowerCase());
+      return `<button type="button" data-wl-prod="${esc(p)}" class="rb-chip" style="cursor:pointer;${on ? "background:rgba(94,166,255,.2);color:var(--accent)" : "opacity:.65"}">${on ? "✓ " : "+ "}${esc(p)}</button>`;
+    }).join("");
+  }
+
+  const ac = byId("wl-api-chips");
+  if (ac) {
+    ac.innerHTML = wlApiList.length
+      ? wlApiList.map((a, i) => `<span class="rb-chip" style="display:inline-flex;align-items:center;gap:5px">${esc(a)} <b style="cursor:pointer;color:var(--p1)" data-wl-rm-api="${i}">×</b></span>`).join("")
+      : '<span class="hint-text" style="margin:0">暂无精确接口（可输入添加，或在下方元数据搜索结果里一键加入）</span>';
+  }
+
+  const msg = byId("wl-msg");
+  if (msg) msg.textContent = isOpen ? "" : "当前为白名单模式";
+  const sInfo = byId("wl-session-info");
+  if (sInfo) sInfo.textContent = wlState.session_approved.length ? "本会话临时批准的接口：" + wlState.session_approved.join(", ") : "";
+}
+
+async function saveWhitelist(): Promise<void> {
+  if (!wlState || !tauriMode) { renderWhitelistPanel(); return; }
+  const msg = byId("wl-msg");
+  try {
+    const st = await invoke<WhitelistConfig>("openapi_whitelist_set", {
+      mode: wlState.mode,
+      allowedProducts: Array.from(wlSelectedProducts),
+      allowedApis: wlApiList,
+    });
+    wlState = st;
+    wlSelectedProducts = new Set(st.allowed_products);
+    wlApiList = [...st.allowed_apis];
+    renderWhitelistPanel();
+    if (msg) msg.textContent = "已保存并立即生效 ✓";
+    runMetaSearch().catch(() => {});
+  } catch (e) {
+    if (msg) msg.textContent = String(e);
+  }
+}
+
 async function refreshStatsOnly(): Promise<void> {
   if (!tauriMode) return;
   try {
@@ -483,6 +607,7 @@ async function runMetaSearch(): Promise<void> {
       const key = `${it.product}|${it.version}|${it.action}`;
       const srcCls = it.meta_source === "local_canonical" ? "local" : "pack";
       const srcLabel = it.meta_source === "local_canonical" ? "本地 canonical" : "内置包";
+      const inWl = isApiInWlLocal(it.product, it.action);
       return `<div class="obs-meta-item">
         <div class="obs-meta-item-top">
           <b style="font-family:ui-monospace,monospace;font-size:12.5px">${esc(it.action)}</b>
@@ -492,7 +617,8 @@ async function runMetaSearch(): Promise<void> {
         <div class="obs-meta-item-desc">${esc(it.description_zh || it.product)}</div>
         <div class="obs-meta-item-foot">
           <span class="hint-text" style="margin:0">${esc(it.product)} · ${esc(it.version)} · ${esc(it.api_style)}</span>
-          <div style="display:flex;gap:6px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${it.api_style === "RPC" && wlState?.mode !== "open" ? `<button class="btn sm" type="button" data-wl-toggle-api="${esc(it.product)}/${esc(it.action)}" style="${inWl ? "color:#4ade80" : "color:var(--accent)"}">${inWl ? "✓ 已放行" : "＋ 加白名单"}</button>` : ""}
             <button class="btn sm" type="button" data-meta-detail="${esc(key)}">参数</button>
             ${it.api_style === "RPC" ? `<button class="btn primary sm" type="button" data-meta-try="${esc(key)}">只读试调</button>` : ""}
           </div>
@@ -654,6 +780,63 @@ function bindEvents(): void {
   byId("obs-meta-dlg-close")?.addEventListener("click", () => (byId("obs-meta-dialog") as HTMLDialogElement)?.close());
   byId("obs-meta-dlg-close2")?.addEventListener("click", () => (byId("obs-meta-dialog") as HTMLDialogElement)?.close());
   byId("obs-try-run-btn")?.addEventListener("click", () => { runMetaTryCall().catch(() => {}); });
+  byId("wl-mode-whitelist")?.addEventListener("click", () => { if (wlState) { wlState.mode = "whitelist"; saveWhitelist().catch(() => {}); } });
+  byId("wl-mode-open")?.addEventListener("click", () => { if (wlState) { wlState.mode = "open"; saveWhitelist().catch(() => {}); } });
+  byId("wl-save-btn")?.addEventListener("click", () => { saveWhitelist().catch(() => {}); });
+  byId("wl-clear-session-btn")?.addEventListener("click", () => {
+    if (tauriMode) invoke<WhitelistConfig>("agent_session_approvals_clear").then((st) => { wlState = st; renderWhitelistPanel(); }).catch(() => {});
+  });
+  byId("wl-new-prod")?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      const el = ev.currentTarget as HTMLInputElement;
+      const v = el.value.trim().toLowerCase();
+      if (v && /^[a-z0-9-]+$/.test(v)) { wlSelectedProducts.add(v); el.value = ""; renderWhitelistPanel(); }
+    }
+  });
+  byId("wl-new-api")?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      const el = ev.currentTarget as HTMLInputElement;
+      const v = el.value.trim();
+      if (v.includes("/")) { if (!wlApiList.some(x => x.toLowerCase() === v.toLowerCase())) wlApiList.push(v); el.value = ""; renderWhitelistPanel(); }
+    }
+  });
+  document.addEventListener("click", (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+    const pBtn = target.closest<HTMLElement>("[data-wl-prod]");
+    if (pBtn) {
+      const p = (pBtn.getAttribute("data-wl-prod") || "").toLowerCase();
+      if (wlSelectedProducts.has(p)) wlSelectedProducts.delete(p); else wlSelectedProducts.add(p);
+      renderWhitelistPanel();
+      return;
+    }
+    const rmBtn = target.closest<HTMLElement>("[data-wl-rm-api]");
+    if (rmBtn) {
+      const idx = Number(rmBtn.getAttribute("data-wl-rm-api"));
+      if (Number.isInteger(idx) && idx >= 0 && idx < wlApiList.length) { wlApiList.splice(idx, 1); renderWhitelistPanel(); }
+      return;
+    }
+    const togApi = target.closest<HTMLElement>("[data-wl-toggle-api]");
+    if (togApi) {
+      const val = togApi.getAttribute("data-wl-toggle-api") || "";
+      const parts = val.split("/");
+      if (parts.length === 2) {
+        const [prod] = parts;
+        const idx = wlApiList.findIndex(a => a.toLowerCase() === val.toLowerCase());
+        if (idx >= 0) {
+          wlApiList.splice(idx, 1);
+        } else {
+          if (wlSelectedProducts.has(prod.toLowerCase())) {
+            hooksRef?.toast("该产品已整体放行（可在上方产品标签中取消整体放行）");
+            return;
+          }
+          wlApiList.push(val);
+        }
+        saveWhitelist().catch(() => {});
+      }
+    }
+  });
+
 
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;

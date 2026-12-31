@@ -1,4 +1,6 @@
 pub mod kernel;
+pub mod approval;
+pub mod approval_gate;
 pub mod obs;
 pub mod obs_cmds;
 pub mod openapi;

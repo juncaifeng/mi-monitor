@@ -107,6 +107,15 @@ pub struct AppConfig {
     /// Auto mode only allows scale-up (never scale down). Always true for safety.
     #[serde(default = "default_rb_deny_scale_down")]
     pub runbook_scale_deny_scale_down: bool,
+    /// OpenAPI meta tool scope mode: "whitelist" (default) or "open" (all read-only RPC allowed).
+    #[serde(default = "default_openapi_whitelist_mode")]
+    pub openapi_whitelist_mode: String,
+    /// Whole products allowed in whitelist mode (product directory names, lowercase).
+    #[serde(default = "default_openapi_allowed_products")]
+    pub openapi_allowed_products: Vec<String>,
+    /// Exact "product/Action" entries allowed in whitelist mode.
+    #[serde(default)]
+    pub openapi_allowed_apis: Vec<String>,
 }
 
 pub fn default_agent_mode() -> String {
@@ -136,6 +145,11 @@ pub fn default_rb_max_replicas() -> i64 { 30 }
 pub fn default_rb_max_delta() -> i64 { 10 }
 pub fn default_rb_cooldown() -> i64 { 10 }
 pub fn default_rb_deny_scale_down() -> bool { true }
+pub fn default_openapi_whitelist_mode() -> String { "whitelist".to_string() }
+pub fn default_openapi_allowed_products() -> Vec<String> {
+    ["ecs", "eci", "rds", "vpc", "cms", "slb", "alb", "r-kvstore", "amqp-open"]
+        .iter().map(|s| s.to_string()).collect()
+}
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -200,6 +214,9 @@ impl Default for AppConfig {
             runbook_scale_max_delta: default_rb_max_delta(),
             runbook_scale_cooldown_min: default_rb_cooldown(),
             runbook_scale_deny_scale_down: true,
+            openapi_whitelist_mode: default_openapi_whitelist_mode(),
+            openapi_allowed_products: default_openapi_allowed_products(),
+            openapi_allowed_apis: Vec::new(),
         }
     }
 }
