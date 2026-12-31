@@ -162,14 +162,14 @@ pub fn openapi_whitelist_set(
 
     let mut apis: Vec<String> = Vec::new();
     for a in allowed_apis {
-        let t = a.trim();
+        let t = a.trim().to_string();
         if t.is_empty() || t.len() > 150 {
             continue;
         }
         if !t.contains('/') || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '/' || c == '_' || c == '-') {
             return Err(format!("非法接口白名单项: {t:?}（应为 product/Action 格式，如 rds/DescribeDBInstances）"));
         }
-        if !apis.iter().any(|x: &String| x.eq_ignore_ascii_case(&t)) {
+        if !apis.iter().any(|x| x.eq_ignore_ascii_case(&t)) {
             apis.push(t);
         }
         if apis.len() >= 2000 {
