@@ -1,5 +1,5 @@
-@layer od-layout {
-  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+/* od-layout primitives (unlayered for Chrome <99 WebView compatibility) */
+[hidden]:not([hidden="until-found" i]) { display: none !important; }
   dialog:not([open]) { display: none !important; }
   :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
   .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
@@ -32,7 +32,7 @@
   :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
   .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
   .od-touch  { min-width: 44px; min-height: 44px; }
-}
+
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
 
@@ -96,7 +96,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .app {
   display: grid;
   grid-template-columns: 212px minmax(0, 1fr);
-  height: 100dvh;
+  height: 100vh; height:100dvh;
   max-width: 1560px;
   margin: 0 auto;
   background: var(--surface);
@@ -418,7 +418,7 @@ input, select, textarea { font: inherit; color: inherit; }
   position: fixed; z-index: 50; inset: auto; margin: 0;
   top: 10px; right: 10px; bottom: 10px; left: auto;
   width: min(440px, calc(100vw - 20px));
-  height: calc(100dvh - 20px); max-height: calc(100dvh - 20px); max-width: none;
+  height: calc(100vh - 20px); height:calc(100dvh - 20px); max-height: calc(100vh - 20px); max-height:calc(100dvh - 20px); max-width: none;
   background: #15181e; border: 1px solid var(--line-strong); border-radius: var(--r-l);
   box-shadow: -24px 0 60px rgba(0, 0, 0, 0.45);
   display: flex; flex-direction: column; min-height: 0;
@@ -910,11 +910,11 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, 0.62); }
   .field-col, .field-col.narrow { flex: 1 1 140px; }
 
   /* Drawer & bottom-sheet dialog */
-  .drawer { top: 6px; right: 6px; bottom: 6px; left: auto; width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); }
+  .drawer { top: 6px; right: 6px; bottom: 6px; left: auto; width: calc(100vw - 12px); height: calc(100vh - 12px); height:calc(100dvh - 12px); max-height: calc(100vh - 12px); max-height:calc(100dvh - 12px); }
   .drawer-foot { flex-wrap: nowrap; padding: 10px 12px; gap: 6px; }
   .drawer-foot .btn { min-height: 44px; height: 44px; padding: 0 10px; font-size: 12px; }
   .d-dialog { width: calc(100vw - 24px); }
-  .sheet-dialog { position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: none; max-height: 84dvh; border-radius: 18px 18px 0 0; border-bottom: 0; }
+  .sheet-dialog { position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: none; max-height: 84vh; max-height:84dvh; border-radius: 18px 18px 0 0; border-bottom: 0; }
   .sheet-dialog .f-item { min-height: 44px; font-size: 13px; }
   .sheet-dialog .sev-btn { height: auto; min-height: 44px; font-size: 13px; padding: 0 14px; }
   .sheet-dialog .d-dialog-foot .btn { min-height: 44px; flex: 1; }
@@ -1032,7 +1032,7 @@ body.is-android-app {
 }
 body.is-android-app #app,
 body.is-android-app .app {
-  height: calc(100dvh - max(env(safe-area-inset-top, 0px), 28px));
+  height: calc(100vh - max(env(safe-area-inset-top, 0px), 28px)); height:calc(100dvh - max(env(safe-area-inset-top, 0px), 28px));
 }
 @media (max-width: 767px) {
   body.is-android-app .d-m-nav {

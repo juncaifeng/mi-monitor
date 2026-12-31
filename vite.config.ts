@@ -15,6 +15,7 @@ export default defineConfig({
   },
   build: {
     target: "chrome110",
+    cssTarget: "chrome90",
     minify: true,
     rollupOptions: {
       input: {
