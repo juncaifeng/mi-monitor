@@ -39,7 +39,7 @@ fn set_error(app: &AppHandle, msg: String) {
     let _ = app.emit("dashboard-update", snapshot);
 }
 
-async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
+pub async fn poll_once(app: &AppHandle, cfg: &AppConfig) {
     if cfg.ak.is_empty() || cfg.sk.is_empty() {
         set_error(app, "未配置 AK/SK，请在设置中填写".into());
         return;

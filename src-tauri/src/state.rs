@@ -1,6 +1,7 @@
 use crate::config::AppConfig;
-use crate::model::Dashboard;
+use crate::model::{Dashboard, WorkbenchIntent};
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 
@@ -16,6 +17,12 @@ pub struct AppState {
     pub http: reqwest::Client,
     /// cached Prometheus API token: (token, fetched unix secs)
     pub prom_token: RwLock<Option<(String, i64)>>,
+    /// latest navigation intent for the workbench window (survives cold start)
+    pub workbench_intent: Mutex<WorkbenchIntent>,
+    /// guards against overlapping manual dashboard refreshes
+    pub refreshing: AtomicBool,
+    /// in-memory jobs for the built-in Rust agent (event log + cancellation token)
+    pub agent_jobs: crate::agent::JobsMap,
 }
 
 impl AppState {
@@ -32,6 +39,9 @@ impl AppState {
             sls_firing_names_24h: Mutex::new(HashMap::new()),
             http,
             prom_token: RwLock::new(None),
+            workbench_intent: Mutex::new(WorkbenchIntent::default()),
+            refreshing: AtomicBool::new(false),
+            agent_jobs: crate::agent::default_jobs_map(),
         }
     }
 }

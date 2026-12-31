@@ -4,6 +4,7 @@
       {
         "label": "main",
         "title": "mi-monitor",
+        "url": "workbench.html",
         "width": 360,
         "height": 640,
         "resizable": false,

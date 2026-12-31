@@ -70,6 +70,85 @@ pub struct AppConfig {
     pub autostart: bool,
     pub thresholds: Vec<ThresholdRule>,
     pub window_pos: Option<(i32, i32)>,
+    /// Agent mode: "external" (Python agent-service over HTTP) or "local" (built-in Rust agent).
+    #[serde(default = "default_agent_mode")]
+    pub agent_mode: String,
+    #[serde(default = "default_llm_base_url")]
+    pub llm_base_url: String,
+    #[serde(default = "default_llm_model")]
+    pub llm_model: String,
+    #[serde(default)]
+    pub llm_api_key: String,
+    #[serde(default = "default_llm_context_window")]
+    pub llm_context_window: u32,
+    #[serde(default = "default_agent_max_steps")]
+    pub agent_max_steps: u32,
+    /// Runbook auto-execution authorization for the built-in Agent (off by default).
+    #[serde(default)]
+    pub runbook_auto_enabled: bool,
+    /// Runbook IDs the agent is allowed to execute without manual confirmation.
+    #[serde(default)]
+    pub runbook_auto_ids: Vec<String>,
+    /// Target allowlist in "namespace/deployment" format (empty = allow none automatically).
+    #[serde(default)]
+    pub runbook_auto_targets: Vec<String>,
+    /// Unix timestamp when current auto-execution grant expires (0 = expired/none).
+    #[serde(default)]
+    pub runbook_auto_expire_at: i64,
+    /// Hard ceiling for auto-scaled replica count.
+    #[serde(default = "default_rb_max_replicas")]
+    pub runbook_scale_max_replicas: i64,
+    /// Max replica increase per single auto-scaling runbook execution.
+    #[serde(default = "default_rb_max_delta")]
+    pub runbook_scale_max_delta: i64,
+    /// Cooldown minutes between auto-scaling runs on the same deployment.
+    #[serde(default = "default_rb_cooldown")]
+    pub runbook_scale_cooldown_min: i64,
+    /// Auto mode only allows scale-up (never scale down). Always true for safety.
+    #[serde(default = "default_rb_deny_scale_down")]
+    pub runbook_scale_deny_scale_down: bool,
+    /// OpenAPI meta tool scope mode: "whitelist" (default) or "open" (all read-only RPC allowed).
+    #[serde(default = "default_openapi_whitelist_mode")]
+    pub openapi_whitelist_mode: String,
+    /// Whole products allowed in whitelist mode (product directory names, lowercase).
+    #[serde(default = "default_openapi_allowed_products")]
+    pub openapi_allowed_products: Vec<String>,
+    /// Exact "product/Action" entries allowed in whitelist mode.
+    #[serde(default)]
+    pub openapi_allowed_apis: Vec<String>,
+}
+
+pub fn default_agent_mode() -> String {
+    if cfg!(target_os = "android") {
+        "local".to_string()
+    } else {
+        "external".to_string()
+    }
+}
+
+pub fn default_llm_base_url() -> String {
+    "https://opencode.ai/inference/go/openai/v1".to_string()
+}
+
+pub fn default_llm_model() -> String {
+    "deepseek-v4.1-flash".to_string()
+}
+
+pub fn default_llm_context_window() -> u32 {
+    131072
+}
+
+pub fn default_agent_max_steps() -> u32 {
+    20
+}
+pub fn default_rb_max_replicas() -> i64 { 30 }
+pub fn default_rb_max_delta() -> i64 { 10 }
+pub fn default_rb_cooldown() -> i64 { 10 }
+pub fn default_rb_deny_scale_down() -> bool { true }
+pub fn default_openapi_whitelist_mode() -> String { "whitelist".to_string() }
+pub fn default_openapi_allowed_products() -> Vec<String> {
+    ["ecs", "eci", "rds", "vpc", "cms", "slb", "alb", "r-kvstore", "amqp-open"]
+        .iter().map(|s| s.to_string()).collect()
 }
 
 impl Default for AppConfig {
@@ -121,6 +200,23 @@ impl Default for AppConfig {
                 ThresholdRule::new("mq-backlog", "MQ 积压数", "mq_backlog", "gte", 100, 0, 30),
             ],
             window_pos: None,
+            agent_mode: default_agent_mode(),
+            llm_base_url: default_llm_base_url(),
+            llm_model: default_llm_model(),
+            llm_api_key: String::new(),
+            llm_context_window: default_llm_context_window(),
+            agent_max_steps: default_agent_max_steps(),
+            runbook_auto_enabled: false,
+            runbook_auto_ids: Vec::new(),
+            runbook_auto_targets: Vec::new(),
+            runbook_auto_expire_at: 0,
+            runbook_scale_max_replicas: default_rb_max_replicas(),
+            runbook_scale_max_delta: default_rb_max_delta(),
+            runbook_scale_cooldown_min: default_rb_cooldown(),
+            runbook_scale_deny_scale_down: true,
+            openapi_whitelist_mode: default_openapi_whitelist_mode(),
+            openapi_allowed_products: default_openapi_allowed_products(),
+            openapi_allowed_apis: Vec::new(),
         }
     }
 }

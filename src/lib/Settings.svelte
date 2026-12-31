@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { openQrExportModal, openQrImportModal } from "./qr-transfer";
   import { invoke } from "@tauri-apps/api/core";
   import { METRIC_LABELS, REGIONS } from "./types";
   import type {
@@ -222,6 +223,19 @@
     }
   }
 
+  async function onQrImported(msg: string) {
+    try {
+      config = await invoke<AppConfig>("get_config");
+      passphrase = "";
+      importBytes = null;
+      selectedFileName = "";
+      if (fileInput) fileInput.value = "";
+      message = msg;
+    } catch (e) {
+      message = `配置已导入，但重新读取失败：${e}`;
+    }
+  }
+
   function removeRule(index: number) {
     config?.thresholds.splice(index, 1);
   }
@@ -411,6 +425,21 @@
         {#if agentMsg}
           <div class="hint">{agentMsg}</div>
         {/if}
+      </section>
+
+      <section>
+        <h3>扫码互传配置</h3>
+        <div class="hint">
+          手机扫电脑二维码一键导入 AK/SK 与大模型 Key。支持「离线口令码」（无需同一 Wi-Fi）和「局域网极速码」（同一 Wi-Fi 免输口令全量导入）。
+        </div>
+        <div class="row">
+          <button class="primary" onclick={() => openQrImportModal({ onImported: onQrImported })} disabled={busy}>
+            {isAndroid ? "扫码导入配置（相机）" : "扫码导入配置"}
+          </button>
+          {#if !isAndroid}
+            <button class="ghost" onclick={() => openQrExportModal()} disabled={busy}>二维码分享配置</button>
+          {/if}
+        </div>
       </section>
 
       <section>

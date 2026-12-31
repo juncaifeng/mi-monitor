@@ -1,6 +1,19 @@
+mod agent;
 mod aliyun;
 mod config;
 mod crypto;
+mod qrshare;
+mod runbook_cmds;
+mod runbooks;
+use agent::approval_gate::{agent_meta_approve, agent_session_approvals_clear, openapi_whitelist_get, openapi_whitelist_set};
+use agent::obs_cmds::{
+    agent_meta_search, agent_meta_upstream_detail, agent_tool_catalog, agent_tool_obs,
+    agent_tool_obs_clear, agent_tool_try_run,
+};
+use runbook_cmds::{
+    list_runbooks, runbook_exec_status, runbook_execute, runbook_get_auth,
+    runbook_list_clusters, runbook_precheck, runbook_set_auth,
+};
 mod model;
 mod poller;
 mod state;
@@ -188,6 +201,207 @@ fn import_config_encrypted(
     Ok(())
 }
 
+// ── QR code config transfer (offline PIN code + LAN one-time link) ──────────
+
+static QR_LAN_SERVER: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::Arc<qrshare::LanShareServer>>>,
+> = std::sync::OnceLock::new();
+
+fn qr_lan_slot(
+) -> std::sync::MutexGuard<'static, Option<std::sync::Arc<qrshare::LanShareServer>>> {
+    let cell = QR_LAN_SERVER.get_or_init(|| std::sync::Mutex::new(None));
+    cell.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn apply_qr_config(
+    app: &AppHandle,
+    state: &tauri::State<AppState>,
+    mut cfg: config::AppConfig,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        if cfg.autostart {
+            let _ = app.autolaunch().enable();
+        } else {
+            let _ = app.autolaunch().disable();
+        }
+        let prev_hotkey = state.config.read().unwrap().chat_hotkey.clone();
+        if prev_hotkey != cfg.chat_hotkey {
+            register_hotkey(app, &cfg.chat_hotkey);
+        }
+    }
+    if cfg.window_pos.is_none() {
+        cfg.window_pos = state.config.read().unwrap().window_pos;
+    }
+    let region_changed = state.config.read().unwrap().region != cfg.region;
+    config::save(app, &cfg)?;
+    *state.config.write().unwrap() = cfg;
+    if region_changed {
+        *state.sls_project.write().unwrap() = None;
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct QrOfflineResult {
+    qr_text: String,
+    pin: String,
+    expires_in_secs: u64,
+}
+
+#[tauri::command]
+fn generate_qr_offline(
+    state: tauri::State<AppState>,
+) -> Result<QrOfflineResult, String> {
+    let cfg = state.config.read().unwrap().clone();
+    let qr = qrshare::build_offline_qr(&cfg, qrshare::DEFAULT_OFFLINE_TTL_SECS)?;
+    Ok(QrOfflineResult {
+        qr_text: qr.qr_text,
+        pin: qr.pin,
+        expires_in_secs: qr.expires_in_secs,
+    })
+}
+
+#[tauri::command]
+fn import_qr_offline(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    text: String,
+    pin: String,
+) -> Result<String, String> {
+    let val = qrshare::decrypt_offline_qr(&text, &pin, qrshare::now_unix())?;
+    let mut cfg = state.config.read().unwrap().clone();
+    let updated = qrshare::apply_offline_fields(&mut cfg, &val);
+    if updated.is_empty() {
+        return Err("二维码中没有可导入的配置字段".to_string());
+    }
+    apply_qr_config(&app, &state, cfg)?;
+    Ok(format!("已导入 {}，下一轮轮询生效", updated.join("、")))
+}
+
+#[derive(serde::Serialize)]
+struct QrLanStartResult {
+    url: String,
+    port: u16,
+    expires_in_secs: u64,
+    expires_at: i64,
+}
+
+#[tauri::command]
+fn start_qr_lan_share(state: tauri::State<AppState>) -> Result<QrLanStartResult, String> {
+    let cfg = state.config.read().unwrap().clone();
+    let server = qrshare::start_lan_share_server(&cfg, 120)?;
+    let result = QrLanStartResult {
+        url: server.url.clone(),
+        port: server.port,
+        expires_in_secs: 120,
+        expires_at: server.expires_at,
+    };
+    let mut slot = qr_lan_slot();
+    if let Some(old) = slot.take() {
+        old.stop();
+    }
+    *slot = Some(std::sync::Arc::new(server));
+    Ok(result)
+}
+
+#[derive(serde::Serialize)]
+struct QrLanStatusResult {
+    active: bool,
+    served: bool,
+    seconds_left: u64,
+}
+
+#[tauri::command]
+fn get_qr_lan_share_status() -> QrLanStatusResult {
+    let mut slot = qr_lan_slot();
+    if let Some(s) = slot.as_ref() {
+        let left = s.seconds_left();
+        if s.is_served() {
+            return QrLanStatusResult {
+                active: true,
+                served: true,
+                seconds_left: left,
+            };
+        }
+        if left > 0 {
+            return QrLanStatusResult {
+                active: true,
+                served: false,
+                seconds_left: left,
+            };
+        }
+    }
+    if let Some(old) = slot.take() {
+        old.stop();
+    }
+    QrLanStatusResult {
+        active: false,
+        served: false,
+        seconds_left: 0,
+    }
+}
+
+#[tauri::command]
+fn stop_qr_lan_share() {
+    let mut slot = qr_lan_slot();
+    if let Some(s) = slot.take() {
+        s.stop();
+    }
+}
+
+#[tauri::command]
+async fn import_qr_lan_url(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    use zeroize::Zeroize;
+
+    let (fetch_url, mut key) = qrshare::parse_lan_qr_url(&url)?;
+    let source_ip = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|u| {
+            u.host_str().and_then(|h| {
+                let clean = h.trim_start_matches('[').trim_end_matches(']');
+                clean.parse::<std::net::IpAddr>().ok()
+            })
+        });
+
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+
+    let resp = client
+        .get(&fetch_url)
+        .header("Cache-Control", "no-store")
+        .send()
+        .await
+        .map_err(|e| format!("无法连接电脑局域网服务（请确认手机与电脑在同一 Wi-Fi、链接未过期且未被领取过；一次性链接被领取后端口会自动关闭，电脑防火墙拦截也会连不上）：{e}"))?;
+
+    if resp.status() != reqwest::StatusCode::OK {
+        return Err(format!(
+            "电脑端拒绝了请求（HTTP {}），二维码可能已被使用或已过期，请在电脑端重新生成",
+            resp.status().as_u16()
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("下载配置数据失败: {e}"))?;
+    let mut cfg = qrshare::decrypt_lan_payload(&bytes, &key)?;
+    key.zeroize();
+
+    let current = state.config.read().unwrap().clone();
+    qrshare::sanitize_full_import_for_target(&mut cfg, &current, source_ip);
+    apply_qr_config(&app, &state, cfg)?;
+    Ok("已通过局域网导入完整配置（含 AK/SK、模型与阈值规则），下一轮轮询生效".to_string())
+}
+
 #[tauri::command]
 fn test_notification(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_notification::NotificationExt;
@@ -284,6 +498,70 @@ fn hide_panel(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn open_workbench(
+    app: AppHandle,
+    view: Option<String>,
+    alert: Option<String>,
+    skill: Option<String>,
+    prompt: Option<String>,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(state) = app.try_state::<AppState>() {
+            let mut guard = state.workbench_intent.lock().unwrap();
+            guard.seq += 1;
+            guard.view = view;
+            guard.alert = alert;
+            guard.skill = skill;
+            guard.prompt = prompt;
+        }
+        if let Some(win) = app.get_webview_window("workbench") {
+            let intent = {
+                let state = app.state::<AppState>();
+                let value = state.workbench_intent.lock().unwrap().clone();
+                value
+            };
+            let _ = win.emit("workbench-navigate", intent);
+            win.show().map_err(|e| e.to_string())?;
+            let _ = win.unminimize();
+            win.set_focus().map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        Err("工作台窗口未初始化".into())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (view, alert, skill, prompt);
+        let _ = app;
+        Err("工作台仅在桌面端提供".into())
+    }
+}
+
+#[tauri::command]
+fn get_workbench_intent(state: tauri::State<AppState>) -> model::WorkbenchIntent {
+    state.workbench_intent.lock().unwrap().clone()
+}
+
+#[tauri::command]
+async fn refresh_dashboard(app: AppHandle) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let cfg = {
+        let state = app.state::<AppState>();
+        if state.refreshing.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let value = state.config.read().unwrap().clone();
+        value
+    };
+    tauri::async_runtime::spawn(async move {
+        poller::poll_once(&app, &cfg).await;
+        let state = app.state::<AppState>();
+        state.refreshing.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
 #[cfg(not(target_os = "android"))]
 fn toggle_window(app: &AppHandle) {
     if let Some(bar) = app.get_webview_window("main") {
@@ -356,10 +634,11 @@ fn register_hotkey(app: &AppHandle, hotkey: &str) {
 #[cfg(not(target_os = "android"))]
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
+    let workbench = MenuItem::with_id(app, "workbench", "打开工作台", true, None::<&str>)?;
     let chat = MenuItem::with_id(app, "chat", "打开对话", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &chat, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &workbench, &chat, &settings, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("mi-monitor")
@@ -371,6 +650,9 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_window(app),
+            "workbench" => {
+                let _ = open_workbench(app.clone(), None, None, None, None);
+            }
             "chat" => {
                 let _ = open_chat(app.clone());
             }
@@ -413,10 +695,48 @@ pub fn run() {
             test_notification,
             export_config_encrypted,
             import_config_encrypted,
+            generate_qr_offline,
+            import_qr_offline,
+            start_qr_lan_share,
+            get_qr_lan_share_status,
+            stop_qr_lan_share,
+            import_qr_lan_url,
+            list_runbooks,
+            runbook_list_clusters,
+            runbook_precheck,
+            runbook_execute,
+            runbook_exec_status,
+            runbook_get_auth,
+            runbook_set_auth,
+            agent_tool_catalog,
+            agent_tool_obs,
+            agent_tool_obs_clear,
+            agent_tool_try_run,
+            agent_meta_search,
+            agent_meta_upstream_detail,
+            openapi_whitelist_get,
+            openapi_whitelist_set,
+            agent_meta_approve,
+            agent_session_approvals_clear,
             show_panel,
             hide_panel,
             open_chat,
-            hide_chat
+            hide_chat,
+            open_workbench,
+            get_workbench_intent,
+            refresh_dashboard,
+            agent::local_agent_health,
+            agent::local_agent_settings,
+            agent::local_agent_skills,
+            agent::local_agent_sessions,
+            agent::local_agent_session,
+            agent::local_agent_rename_session,
+            agent::local_agent_delete_session,
+            agent::local_agent_chat,
+            agent::local_agent_job_events,
+            agent::local_agent_cancel,
+            agent::local_agent_compact,
+            agent::local_agent_observability
         ])
         .setup(|app| {
             let cfg = config::load(app.handle());

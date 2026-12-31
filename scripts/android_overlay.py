@@ -20,6 +20,7 @@ PERMISSIONS = [
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
     "android.permission.POST_NOTIFICATIONS",
+    "android.permission.CAMERA",
 ]
 
 COMPONENTS = """
@@ -86,6 +87,14 @@ def main() -> int:
                 1,
             )
             changed = True
+
+    if "android.hardware.camera" not in manifest:
+        manifest = manifest.replace(
+            "<application",
+            '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application',
+            1,
+        )
+        changed = True
 
     if "networkSecurityConfig" not in manifest:
         manifest = manifest.replace(

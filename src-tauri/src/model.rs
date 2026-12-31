@@ -62,3 +62,14 @@ pub struct Dashboard {
     pub totals: Totals,
     pub mq: MqStats,
 }
+
+/// Navigation intent used when opening the workbench window.
+/// `seq` increments on every open request so the webview can dedupe events.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct WorkbenchIntent {
+    pub view: Option<String>,
+    pub alert: Option<String>,
+    pub skill: Option<String>,
+    pub prompt: Option<String>,
+    pub seq: u64,
+}

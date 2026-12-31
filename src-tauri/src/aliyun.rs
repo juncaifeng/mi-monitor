@@ -3,7 +3,7 @@ use base64::Engine;
 use chrono::{Duration, FixedOffset, TimeZone, Utc};
 use hmac::{Hmac, Mac};
 use md5::{Digest, Md5};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha1::Sha1;
 use std::collections::{BTreeMap, HashMap};
 
@@ -111,13 +111,30 @@ impl AliyunClient {
     }
 
     /// RPC-style signed GET (ARMS / CMS OpenAPI).
-    async fn rpc(
+    pub async fn rpc(
+        &self,
+        host: &str,
+        action: &str,
+        version: &str,
+        params: BTreeMap<String, String>,
+    ) -> Result<Value, String> {
+        self.rpc_method(host, action, version, params, "GET").await
+    }
+
+    /// RPC-style signed request supporting GET (query) and POST (form-urlencoded body).
+    /// Some Alibaba Cloud read-only actions (e.g. ECI DescribeContainerGroupStatus)
+    /// strictly reject GET with 403 UnsupportedHTTPMethod and require POST.
+    pub async fn rpc_method(
         &self,
         host: &str,
         action: &str,
         version: &str,
         mut params: BTreeMap<String, String>,
+        method: &str,
     ) -> Result<Value, String> {
+        let is_post = method.eq_ignore_ascii_case("POST");
+        let verb = if is_post { "POST" } else { "GET" };
+
         params.insert("AccessKeyId".into(), self.ak.clone());
         params.insert("Action".into(), action.into());
         params.insert("Format".into(), "JSON".into());
@@ -138,31 +155,125 @@ impl AliyunClient {
             .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
             .collect::<Vec<_>>()
             .join("&");
-        let string_to_sign = format!("GET&%2F&{}", pct(&canonical));
+        let string_to_sign = format!("{verb}&%2F&{}", pct(&canonical));
         let signature = hmac_sha1_b64(&format!("{}&", self.sk), &string_to_sign);
-        let url = format!(
-            "https://{}/?{}&Signature={}",
-            host,
-            canonical,
-            pct(&signature)
-        );
 
-        let resp = self
-            .http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| format!("{action} 请求失败: {e}"))?;
+        let resp = if is_post {
+            params.insert("Signature".into(), signature);
+            let form_body: String = params
+                .iter()
+                .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
+                .collect::<Vec<_>>()
+                .join("&");
+            self.http
+                .post(format!("https://{host}/"))
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    "application/x-www-form-urlencoded",
+                )
+                .body(form_body)
+                .send()
+                .await
+        } else {
+            let url = format!("https://{host}/?{canonical}&Signature={}", pct(&signature));
+            self.http.get(&url).send().await
+        }
+        .map_err(|e| format!("{action} 请求失败: {e}"))?;
+
         let status = resp.status();
         let text = resp.text().await.map_err(|e| e.to_string())?;
         if !status.is_success() {
-            return Err(format!(
-                "{action} HTTP {}: {}",
-                status.as_u16(),
-                truncate(&text, 200)
-            ));
+            let detail = match serde_json::from_str::<Value>(&text) {
+                Ok(v) => {
+                    let code = v.get("Code").and_then(|c| c.as_str()).unwrap_or("");
+                    let msg = v.get("Message").and_then(|m| m.as_str()).unwrap_or("");
+                    if !code.is_empty() || !msg.is_empty() {
+                        format!("Code={code} Message={msg}")
+                    } else {
+                        truncate(&text, 300)
+                    }
+                }
+                Err(_) => truncate(&text, 300),
+            };
+            return Err(format!("{action} HTTP {}: {detail}", status.as_u16()));
         }
         serde_json::from_str(&text).map_err(|e| format!("{action} 响应解析失败: {e}"))
+    }
+
+    /// Standard Alibaba Cloud POP ROA signed GET (e.g. ACK cs product).
+    pub async fn roa_get(
+        &self,
+        host: &str,
+        path: &str,
+        query: &BTreeMap<String, String>,
+        version: &str,
+    ) -> Result<Value, String> {
+        if host.is_empty()
+            || !host.ends_with(".aliyuncs.com")
+            || host.contains("..")
+            || !host.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+        {
+            return Err(format!("ROA host 未通过安全校验: {host}"));
+        }
+        if !path.starts_with('/') || path.contains("..") || path.contains('\n') || path.contains(' ') {
+            return Err(format!("ROA path 不合法: {path}"));
+        }
+
+        let accept = "application/json";
+        let content_type = "application/json";
+        let date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+
+        let mut x_acs: BTreeMap<String, String> = BTreeMap::new();
+        x_acs.insert("x-acs-signature-method".into(), "HMAC-SHA1".into());
+        x_acs.insert("x-acs-signature-nonce".into(), uuid::Uuid::new_v4().simple().to_string());
+        x_acs.insert("x-acs-version".into(), version.to_string());
+        let canonical_headers: String = x_acs
+            .iter()
+            .map(|(k, v)| format!("{k}:{v}\n"))
+            .collect();
+
+        let mut cr = path.to_string();
+        let qs: String = query
+            .iter()
+            .map(|(k, v)| format!("{}={}", pct(k), pct(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        if !qs.is_empty() {
+            cr.push('?');
+            cr.push_str(&qs);
+        }
+
+        let string_to_sign = format!(
+            "GET\n{accept}\n\n{content_type}\n{date}\n{canonical_headers}{cr}"
+        );
+        let signature = hmac_sha1_b64(&self.sk, &string_to_sign);
+
+        let url = if qs.is_empty() {
+            format!("https://{host}{path}")
+        } else {
+            format!("https://{host}{path}?{qs}")
+        };
+        let mut req = self
+            .http
+            .get(&url)
+            .header("Accept", accept)
+            .header("Content-Type", content_type)
+            .header("Date", &date)
+            .header("Authorization", format!("acs {}:{}", self.ak, signature));
+        for (k, v) in &x_acs {
+            req = req.header(k.as_str(), v.as_str());
+        }
+
+        let resp = req.send().await.map_err(|e| format!("ROA 请求失败: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format!("ROA HTTP {}: {}", status.as_u16(), truncate(&text, 240)));
+        }
+        match serde_json::from_str::<Value>(&text) {
+            Ok(v) => Ok(v),
+            Err(_) => Ok(json!({ "raw": text })),
+        }
     }
 
     /// SLS ROA-style signed request (project endpoint).
@@ -171,6 +282,19 @@ impl AliyunClient {
         host: &str,
         method: &str,
         resource: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
+        self.sls_inner(host, method, resource, resource, body).await
+    }
+
+    /// SLS ROA request separating the signature resource path from the full request path+query
+    /// (non-subresource query params like offset/size must be in URL but NOT in signature).
+    async fn sls_inner(
+        &self,
+        host: &str,
+        method: &str,
+        resource: &str,
+        url_path: &str,
         body: Option<Value>,
     ) -> Result<Value, String> {
         let body_str = body
@@ -201,7 +325,7 @@ impl AliyunClient {
         );
         let signature = hmac_sha1_b64(&self.sk, &string_to_sign);
 
-        let url = format!("https://{}{}", host, resource);
+        let url = format!("https://{}{}", host, url_path);
         let req_method = if method == "POST" {
             reqwest::Method::POST
         } else {
@@ -552,6 +676,41 @@ impl AliyunClient {
             .map(|arr| arr.iter().filter_map(|r| r.as_object().cloned()).collect())
             .unwrap_or_default())
     }
+    /// SLS GetLogs against an arbitrary business logstore (used by Agent logs_around).
+    pub async fn sls_logs(
+        &self,
+        project: &str,
+        logstore: &str,
+        region: &str,
+        from: i64,
+        to: i64,
+        query: &str,
+        line: u32,
+        offset: u32,
+    ) -> Result<Value, String> {
+        let host = format!("{project}.{region}.log.aliyuncs.com");
+        let body = serde_json::json!({
+            "from": from,
+            "to": to,
+            "query": query,
+            "line": line,
+            "offset": offset,
+            "reverse": true
+        });
+        self.sls(
+            &host,
+            "POST",
+            &format!("/logstores/{logstore}/logs"),
+            Some(body),
+        )
+        .await
+    }
+
+    /// Generic SLS ROA call with explicit resource (resource path may include query for signing).
+    pub async fn sls_resource(&self, host: &str, method: &str, resource: &str) -> Result<Value, String> {
+        self.sls(host, method, resource, None).await
+    }
+
     /// Get an ARMS Prometheus API token (used as a Bearer token).
     pub async fn prom_token(&self, region: &str) -> Result<String, String> {
         let mut params = BTreeMap::new();
