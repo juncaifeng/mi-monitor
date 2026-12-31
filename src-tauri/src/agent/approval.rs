@@ -107,6 +107,7 @@ fn lock_pending() -> std::sync::MutexGuard<'static, HashMap<String, Arc<PendingS
     pending_map().lock().unwrap_or_else(|e| e.into_inner())
 }
 
+#[allow(dead_code)]
 pub fn pending_count() -> usize {
     lock_pending().len()
 }

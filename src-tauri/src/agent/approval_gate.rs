@@ -52,8 +52,11 @@ pub async fn call_with_whitelist_gate(
         // Ensure workbench window is visible to receive the prompt
         if let Some(win) = app.get_webview_window("workbench") {
             let _ = win.show();
-            let _ = win.unminimize();
-            let _ = win.set_focus();
+            #[cfg(not(target_os = "android"))]
+            {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
         }
 
         let _ = app.emit("openapi-approval-request", json!({
