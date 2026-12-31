@@ -859,7 +859,7 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, 0.62); }
   .cat-icon { width: 26px; height: 26px; }
 
   /* Bottom 4-tab navigation */
-  .d-m-nav { display: grid; position: fixed; bottom: 0; left: 0; right: 0; z-index: 35; grid-template-columns: repeat(4, minmax(0, 1fr)); height: calc(60px + env(safe-area-inset-bottom, 0px)); background: rgba(18, 21, 27, 0.98); border-top: 1px solid var(--line-strong); padding: 4px 8px max(4px, env(safe-area-inset-bottom, 0px)); }
+  .d-m-nav { display: grid; position: fixed; bottom: 0; left: 0; right: 0; z-index: 35; grid-template-columns: repeat(6, minmax(0, 1fr)); height: calc(60px + env(safe-area-inset-bottom, 0px)); background: rgba(18, 21, 27, 0.98); border-top: 1px solid var(--line-strong); padding: 4px 8px max(4px, env(safe-area-inset-bottom, 0px)); }
   .d-m-nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px; border-radius: 10px; color: var(--ink-3); font-size: 11px; }
   .d-m-nav button .od-icon { --od-icon-size: 20px; }
   .d-m-nav button[aria-current="page"] { color: var(--accent); font-weight: 600; background: rgba(94, 166, 255, 0.1); }
