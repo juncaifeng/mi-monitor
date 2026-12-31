@@ -5,6 +5,10 @@ mod crypto;
 mod qrshare;
 mod runbook_cmds;
 mod runbooks;
+use agent::obs_cmds::{
+    agent_meta_search, agent_meta_upstream_detail, agent_tool_catalog, agent_tool_obs,
+    agent_tool_obs_clear, agent_tool_try_run,
+};
 use runbook_cmds::{
     list_runbooks, runbook_exec_status, runbook_execute, runbook_get_auth,
     runbook_list_clusters, runbook_precheck, runbook_set_auth,
@@ -703,6 +707,12 @@ pub fn run() {
             runbook_exec_status,
             runbook_get_auth,
             runbook_set_auth,
+            agent_tool_catalog,
+            agent_tool_obs,
+            agent_tool_obs_clear,
+            agent_tool_try_run,
+            agent_meta_search,
+            agent_meta_upstream_detail,
             show_panel,
             hide_panel,
             open_chat,

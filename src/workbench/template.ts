@@ -37,6 +37,10 @@ export function appTemplate(): string {
         <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z"/></svg>
         <span>快捷运维</span>
       </button>
+      <button class="nav-item" type="button" data-nav="tools">
+        <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>
+        <span>工具观测</span>
+      </button>
       <span class="nav-label">配置</span>
       <button class="nav-item" type="button" data-nav="settings">
         <svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>
@@ -319,6 +323,7 @@ export function appTemplate(): string {
                   <button class="btn" type="button" id="cfg-qr-export" style="flex:1 1 140px;min-height:40px">二维码分享配置</button>
                 </div>
                 <div style="margin-top:8px"><button class="link-btn" type="button" data-goto="ops" style="font-size:12.5px">前往快捷运维（K8s 服务扩容 / 容器磁盘清理） →</button></div>
+                <div style="margin-top:4px"><button class="link-btn" type="button" data-goto="tools" style="font-size:12.5px">查看 Agent 工具与元数据观测 →</button></div>
               </div>
             </section>
 
@@ -438,6 +443,8 @@ export function appTemplate(): string {
       </section>
 
       <section class="view" id="view-ops" aria-label="快捷运维" hidden></section>
+
+      <section class="view" id="view-tools" aria-label="工具观测" hidden></section>
     </div>
 
     <nav class="d-m-nav" id="d-m-nav" aria-label="移动端导航">
@@ -525,6 +532,7 @@ export function appTemplate(): string {
 </dialog>
 
 <dialog class="d-dialog rb-dialog" id="runbook-dialog" aria-label="Runbook 操作"></dialog>
+<dialog class="d-dialog" id="obs-meta-dialog" aria-label="接口元数据详情"></dialog>
 
 <div class="toast" id="toast" role="status" hidden></div>
 `;

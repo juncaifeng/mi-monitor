@@ -1,4 +1,6 @@
 pub mod kernel;
+pub mod obs;
+pub mod obs_cmds;
 pub mod openapi;
 pub mod search;
 pub mod session;

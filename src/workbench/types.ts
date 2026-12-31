@@ -2,7 +2,7 @@ import type { AlertItem, AppConfig, Dashboard } from "../lib/types";
 
 export type { AlertItem, AppConfig, Dashboard };
 
-export type ViewName = "overview" | "alerts" | "agent" | "settings" | "ops";
+export type ViewName = "overview" | "alerts" | "agent" | "settings" | "ops" | "tools";
 export type Category = "cpu" | "memory" | "disk" | "network" | "mq" | "db" | "app";
 export type SevGroup = "P1" | "P2" | "P3" | "P4" | "ERR";
 export type RangeKey = "1h" | "24h" | "7d";

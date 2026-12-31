@@ -425,6 +425,25 @@ pub async fn execute_tool(
     name: &str,
     args: &Value,
 ) -> (bool, String) {
+    let t0 = std::time::Instant::now();
+    let (ok, text) = execute_tool_inner(app, data_dir, client, cfg, name, args).await;
+    let dur_ms = t0.elapsed().as_millis() as u64;
+    let rec = super::obs::record_call_core(name, ok, dur_ms, args, &text);
+    {
+        use tauri::Emitter;
+        let _ = app.emit("agent-tool-observed", &rec);
+    }
+    (ok, text)
+}
+
+async fn execute_tool_inner(
+    app: &tauri::AppHandle,
+    data_dir: &Path,
+    client: &AliyunClient,
+    cfg: &AppConfig,
+    name: &str,
+    args: &Value,
+) -> (bool, String) {
     match run_tool_inner(app, data_dir, client, cfg, name, args).await {
         Ok(v) => (true, truncate_tool(serde_json::to_string(&v).unwrap_or_else(|_| "{}".into()))),
         Err(e) => (false, json!({"error": e}).to_string()),
